@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Proxy inverso con Nginx/HAProxy y terminación TLS 1.3</title>
+<style>
+  :root {
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --surface: #f8fafc; --card: #ffffff; --border: #e2e8f0;
+    --fg: #0f172a; --muted: #475569; --code-bg: #0f172a; --code-fg: #e2e8f0;
+    --accent: #2563eb; --accent-soft: rgba(37, 99, 235, 0.12);
+    --ok: #059669; --ok-soft: rgba(5, 150, 105, 0.12); --ok-fg: #ffffff;
+    --purple: #7c3aed; --purple-soft: rgba(124, 58, 237, 0.12);
+  }
+  body[data-theme="dark"] {
+    --surface: #1b1e25; --card: #21252e; --border: #2e3440;
+    --fg: #f1f5f9; --muted: #94a3b8; --code-bg: #101318; --code-fg: #e2e8f0;
+    --accent: #60a5fa; --accent-soft: rgba(96, 165, 250, 0.18);
+    --ok: #34d399; --ok-soft: rgba(52, 211, 153, 0.16); --ok-fg: #052e16;
+    --purple: #a78bfa; --purple-soft: rgba(167, 139, 250, 0.18);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; }
+  .wrap { width: 100%; padding: 2px; }
+  .shell { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 18px; background: var(--card); border-bottom: 1px solid var(--border); }
+  .title-group { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .fig-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+  .fig-title { font-size: 14px; font-weight: 650; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 180ms var(--ease); }
+  .btn:hover { border-color: var(--accent); color: var(--fg); }
+  .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+  body[data-theme="dark"] .btn[aria-pressed="true"] { color: #0b1220; }
+  .btn.play { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+  .btn.play:hover, .btn.play[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); }
+  .stage { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+  .arch { display: grid; grid-template-columns: 1fr 1.2fr 1.2fr; gap: 10px; align-items: stretch; }
+  @media (max-width: 720px) { .arch { grid-template-columns: 1fr; } }
+  .col { background: var(--card); border: 1.5px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .col.active { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .col.ok { border-color: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+  .tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--muted); }
+  .col.active .tag { color: var(--accent); }
+  .col.ok .tag { color: var(--ok); }
+  .title { font-size: 13.5px; font-weight: 700; }
+  .backends { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+  .be { padding: 7px 9px; border-radius: 7px; background: var(--surface); border: 1.5px solid var(--border); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.4px; opacity: 0.55; transition: all 200ms var(--ease); }
+  .be.on { opacity: 1; border-color: var(--ok); background: var(--ok-soft); font-weight: 700; }
+  .code-box { background: var(--code-bg); color: var(--code-fg); border-radius: 10px; padding: 12px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.6px; line-height: 1.6; border: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .footer { display: block; padding: 12px 18px; background: var(--card); border-top: 1px solid var(--border); font-size: 12.8px; line-height: 1.5; }
+  .footer strong { color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="shell">
+    <div class="topbar">
+      <div class="title-group">
+        <span class="fig-tag">FIG. 5.2</span>
+        <span class="fig-title">Proxy inverso en DMZ: terminación TLS 1.3, enrutamiento y ocultación de backends</span>
+      </div>
+      <div class="controls" role="group" aria-label="Rutas del proxy inverso">
+        <button class="btn play" id="playBtn" type="button" aria-pressed="false">▶ Play</button>
+        <button class="btn step-btn" data-step="0" type="button" aria-pressed="true">Terminación TLS 1.3</button>
+        <button class="btn step-btn" data-step="1" type="button" aria-pressed="false">Ruta /api → Backend API</button>
+        <button class="btn step-btn" data-step="2" type="button" aria-pressed="false">Host erp.* → ERP interno</button>
+        <button class="btn step-btn" data-step="3" type="button" aria-pressed="false">Seguridad y Rate Limit</button>
+      </div>
+    </div>
+    <div class="stage" id="stage"></div>
+    <div class="footer" id="caption"></div>
+  </div>
+</div>
+<script>
+(() => {
+  const STEPS = [
+    {
+      req: 'HTTPS GET https://portal.empresa.es/\nTLS 1.3 · SNI: portal.empresa.es',
+      px: 'Descifra TLS con certificado Let\'s Encrypt y añade X-Forwarded-For / X-Forwarded-Proto.',
+      be: [0],
+      code: 'server {\n  listen 443 ssl http2;\n  server_name portal.empresa.es;\n  ssl_protocols TLSv1.3 TLSv1.2;\n  location / {\n    proxy_pass http://10.20.0.21:8080;\n    proxy_set_header Host $host;\n    proxy_set_header X-Real-IP $remote_addr;\n    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n    proxy_set_header X-Forwarded-Proto $scheme;\n  }\n}',
+      caption: '<strong>Terminación TLS centralizada:</strong> gestiona los certificados en un único punto endurecido (DMZ) ocultando la topología y versiones internas.'
+    },
+    {
+      req: 'HTTPS POST https://portal.empresa.es/api/v1/pedidos\nContent-Type: application/json',
+      px: 'Enruta por prefijo de URL (/api/) hacia el microservicio interno sin exponer su puerto.',
+      be: [1],
+      code: 'location /api/ {\n  proxy_pass http://10.20.0.22:3000/;\n  proxy_http_version 1.1;\n  proxy_read_timeout 30s;\n  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n}',
+      caption: '<strong>Enrutamiento por ruta (L7):</strong> una sola IP pública y puerto 443 publican múltiples aplicaciones internas heterogéneas.'
+    },
+    {
+      req: 'HTTPS GET https://erp.empresa.es/\nHost: erp.empresa.es',
+      px: 'Selecciona el servidor interno según la cabecera Host y SNI (Virtual Hosting inverso).',
+      be: [2],
+      code: 'server {\n  listen 443 ssl http2;\n  server_name erp.empresa.es;\n  allow 10.88.0.0/24;  # Solo vía VPN WireGuard\n  deny all;\n  location / { proxy_pass http://10.20.0.23:8069; }\n}',
+      caption: '<strong>Control por dominio virtual:</strong> permite aplicar políticas distintas (p. ej. restringir el ERP a clientes VPN) en el mismo proxy inverso.'
+    },
+    {
+      req: 'Ráfaga anómala: 80 req/s hacia /login\nOrigen: 198.51.100.99',
+      px: 'Aplica limit_req_zone (HTTP 429) e inyecta cabeceras HSTS/CSP antes de llegar al backend.',
+      be: [],
+      code: 'limit_req_zone $binary_remote_addr zone=login:10m rate=5r/m;\n\nlocation = /login {\n  limit_req zone=login burst=3 nodelay;\n  add_header Strict-Transport-Security "max-age=31536000" always;\n  add_header X-Frame-Options "DENY" always;\n  proxy_pass http://10.20.0.21:8080;\n}',
+      caption: '<strong>Escudo en capa 7:</strong> el proxy inverso absorbe ráfagas, oculta cabeceras del backend y refuerza la seguridad HTTP.'
+    }
+  ];
+  const BES = [
+    'Web Portal · 10.20.0.21:8080 (privado)',
+    'API REST · 10.20.0.22:3000 (privado)',
+    'ERP Interno · 10.20.0.23:8069 (privado)'
+  ];
+  let idx = 0, timer = null;
+  const btns = Array.from(document.querySelectorAll('.step-btn'));
+  const playBtn = document.getElementById('playBtn');
+  function render(i) {
+    idx = i;
+    btns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
+    const s = STEPS[i];
+    document.getElementById('stage').innerHTML = `
+      <div class="arch">
+        <div class="col active"><span class="tag">Cliente externo (WAN)</span><span class="title">Petición HTTPS :443</span><div style="font-family:ui-monospace,monospace;font-size:11.4px;color:var(--muted);white-space:pre-wrap;">${s.req}</div></div>
+        <div class="col ok"><span class="tag">DMZ · Proxy inverso</span><span class="title">Nginx / HAProxy</span><div style="font-size:12px;color:var(--muted);line-height:1.45;">${s.px}</div></div>
+        <div class="col"><span class="tag">Red privada (no expuesta)</span><span class="title">Servidores Backend</span><div class="backends">${BES.map((b, k) => `<div class="be ${s.be.includes(k) ? 'on' : ''}">${b}</div>`).join('')}</div></div>
+      </div>
+      <div class="code-box">${s.code.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</div>`;
+    document.getElementById('caption').innerHTML = s.caption;
+    notifyHeight();
+  }
+  function stopPlay() {
+    if (timer) { clearInterval(timer); timer = null; }
+    playBtn.setAttribute('aria-pressed', 'false');
+    playBtn.textContent = '▶ Play';
+  }
+  playBtn.addEventListener('click', () => {
+    if (timer) { stopPlay(); return; }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { render((idx + 1) % STEPS.length); return; }
+    playBtn.setAttribute('aria-pressed', 'true');
+    playBtn.textContent = '⏸ Pausa';
+    render(0);
+    timer = setInterval(() => { if (idx >= STEPS.length - 1) { stopPlay(); return; } render(idx + 1); }, 2000);
+  });
+  btns.forEach(b => b.addEventListener('click', () => { stopPlay(); render(Number(b.dataset.step)); }));
+  function notifyHeight() {
+    window.parent.postMessage({ type: 'anatomy-resize', id: 'ud05-proxy-inverso', height: Math.ceil(document.querySelector('.wrap').getBoundingClientRect().height) + 4 }, '*');
+  }
+  window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'anatomy-theme') { document.body.dataset.theme = e.data.theme === 'dark' ? 'dark' : 'light'; notifyHeight(); }
+  });
+  new ResizeObserver(notifyHeight).observe(document.querySelector('.wrap'));
+  render(0);
+})();
+</script>
+</body>
+</html>

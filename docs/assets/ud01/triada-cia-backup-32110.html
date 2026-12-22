@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Tríada CIA y estrategia de respaldo 3-2-1-1-0</title>
+<style>
+  :root {
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --surface: #f8fafc; --card: #ffffff; --border: #e2e8f0;
+    --fg: #0f172a; --muted: #475569; --code-bg: #0f172a; --code-fg: #e2e8f0;
+    --accent: #2563eb; --accent-soft: rgba(37, 99, 235, 0.12);
+    --ok: #059669; --ok-soft: rgba(5, 150, 105, 0.12); --ok-fg: #ffffff;
+    --warn: #d97706; --warn-soft: rgba(217, 119, 6, 0.14);
+    --danger: #dc2626; --danger-soft: rgba(220, 38, 38, 0.12);
+  }
+  body[data-theme="dark"] {
+    --surface: #1b1e25; --card: #21252e; --border: #2e3440;
+    --fg: #f1f5f9; --muted: #94a3b8; --code-bg: #101318; --code-fg: #e2e8f0;
+    --accent: #60a5fa; --accent-soft: rgba(96, 165, 250, 0.18);
+    --ok: #34d399; --ok-soft: rgba(52, 211, 153, 0.16); --ok-fg: #052e16;
+    --warn: #fbbf24; --warn-soft: rgba(251, 191, 36, 0.18);
+    --danger: #f87171; --danger-soft: rgba(248, 113, 113, 0.18);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; }
+  .wrap { width: 100%; padding: 2px; }
+  .shell { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 18px; background: var(--card); border-bottom: 1px solid var(--border); }
+  .title-group { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .fig-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+  .fig-title { font-size: 14px; font-weight: 650; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 180ms var(--ease); }
+  .btn:hover { border-color: var(--accent); color: var(--fg); }
+  .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+  body[data-theme="dark"] .btn[aria-pressed="true"] { color: #0b1220; }
+  .btn.play { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+  .btn.play:hover, .btn.play[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); }
+  .stage { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+  .digits { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  @media (max-width: 720px) { .digits { grid-template-columns: repeat(2, 1fr); } }
+  .digit-card { background: var(--card); border: 1.5px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 5px; opacity: 0.55; transition: all 220ms var(--ease); }
+  .digit-card.active { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); transform: translateY(-2px); }
+  .digit-card.done { opacity: 0.92; border-color: var(--ok); }
+  .big-num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 24px; font-weight: 800; color: var(--muted); line-height: 1.1; }
+  .digit-card.active .big-num { color: var(--accent); }
+  .digit-card.done .big-num { color: var(--ok); }
+  .d-title { font-size: 13px; font-weight: 700; }
+  .d-sub { font-size: 11.8px; color: var(--muted); line-height: 1.4; }
+  .detail-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; }
+  @media (max-width: 720px) { .detail-grid { grid-template-columns: 1fr; } }
+  .code-box { background: var(--code-bg); color: var(--code-fg); border-radius: 10px; padding: 12px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.8px; line-height: 1.6; border: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .card-info { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .cia-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .card-info ul { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 12.4px; line-height: 1.45; }
+  .card-info li { padding: 6px 9px; border-radius: 7px; background: var(--surface); border: 1px solid var(--border); }
+  .footer { display: block; padding: 12px 18px; background: var(--card); border-top: 1px solid var(--border); font-size: 12.8px; line-height: 1.5; }
+  .footer strong { color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="shell">
+    <div class="topbar">
+      <div class="title-group">
+        <span class="fig-tag">FIG. 1.1</span>
+        <span class="fig-title">Estrategia de respaldo antiransomware 3-2-1-1-0 y tríada CIA</span>
+      </div>
+      <div class="controls" role="group" aria-label="Fases de la regla 3-2-1-1-0">
+        <button class="btn play" id="playBtn" type="button" aria-pressed="false">▶ Play</button>
+        <button class="btn step-btn" data-step="0" type="button" aria-pressed="true">3 Copias</button>
+        <button class="btn step-btn" data-step="1" type="button" aria-pressed="false">2 Soportes</button>
+        <button class="btn step-btn" data-step="2" type="button" aria-pressed="false">1 Externa</button>
+        <button class="btn step-btn" data-step="3" type="button" aria-pressed="false">1 Inmutable</button>
+        <button class="btn step-btn" data-step="4" type="button" aria-pressed="false">0 Errores</button>
+      </div>
+    </div>
+    <div class="stage" id="stage"></div>
+    <div class="footer" id="caption"></div>
+  </div>
+</div>
+<script>
+(() => {
+  const CARDS = [
+    { num: '3', title: 'Copias totales', sub: 'Dato en producción + 2 copias cifradas.' },
+    { num: '2', title: 'Soportes distintos', sub: 'Discos NVMe/RAID + NAS o cinta.' },
+    { num: '1', title: 'Copia externa', sub: 'Ubicación geográfica diferente (CPD/nube).' },
+    { num: '1', title: 'Inmutable / Air-gap', sub: 'Append-only o desconectada frente a ransomware.' },
+    { num: '0', title: 'Errores en restore', sub: 'Verificación periódica de integridad y restauración.' }
+  ];
+  const STEPS = [
+    {
+      active: [0], done: [],
+      badges: [{ t: 'Disponibilidad', c: 'ok' }, { t: 'Confidencialidad', c: '' }],
+      code: '# Inicializar repositorio cifrado con BorgBackup\nborg init --encryption=repokey-blake2 /mnt/nas/repo-asir\n\n# Crear instantánea deduplicada y comprimida\nborg create --stats --compression zstd,6 \\\n  /mnt/nas/repo-asir::"prod-{now:%Y-%m-%d}" /srv /etc',
+      points: [
+        'Tener un <strong>RAID 1/10</strong> protege frente a fallo de disco, pero <strong>NO es copia de seguridad</strong>: un borrado o cifrado por malware se replica al instante.',
+        'Mantener <strong>3 copias</strong> evita que la pérdida simultánea de producción y un respaldo destruya los datos.'
+      ],
+      caption: '<strong>Regla 3:</strong> mantén siempre los datos originales más dos copias independientes cifradas en origen con claves robustas.'
+    },
+    {
+      active: [1], done: [0],
+      badges: [{ t: 'Disponibilidad', c: 'ok' }, { t: 'Seguridad física', c: 'warn' }],
+      code: '# Ejemplo de dos soportes físicos independientes:\n# 1) Producción: servidor KVM en RAID-10 NVMe + SAI online\n# 2) Respaldo local: NAS dedicado vía SSH/SFTP (sin SMB abierto)\nrestic -r sftp:backup@10.20.0.90:/srv/restic backup /srv /etc',
+      points: [
+        'Evita almacenar las copias en el mismo servidor o cabina que los datos de producción.',
+        'Separar soportes reduce fallos correlacionados por controladora, pico eléctrico o defecto de lote.'
+      ],
+      caption: '<strong>Regla 2:</strong> almacena las copias en al menos dos tipos de medio o dispositivos físicos distintos.'
+    },
+    {
+      active: [2], done: [0, 1],
+      badges: [{ t: 'Continuidad de negocio', c: 'ok' }, { t: 'Confidencialidad', c: '' }],
+      code: '# Replicación cifrada a almacenamiento remoto externo (S3/SFTP)\nexport RESTIC_REPOSITORY="s3:https://s3.eu-west.ejemplo.org/sad-bkp"\nexport RESTIC_PASSWORD_FILE="/root/.restic-pass"\nrestic backup --tag offsite /srv/datos /var/backups/db',
+      points: [
+        'Protege la <strong>Disponibilidad</strong> ante incendio, inundación, robo físico del CPD o siniestro en el edificio.',
+        'Al cifrarse antes de salir (<em>client-side encryption</em>), la <strong>Confidencialidad</strong> se mantiene incluso en nube pública.'
+      ],
+      caption: '<strong>Regla 1 (externa):</strong> al menos una copia debe residir fuera de la sede física principal.'
+    },
+    {
+      active: [3], done: [0, 1, 2],
+      badges: [{ t: 'Integridad', c: 'ok' }, { t: 'Antiransomware', c: 'warn' }],
+      code: '# En servidor Borg: clave SSH forzada en modo append-only\ncommand="borg serve --append-only --restrict-to-path /srv/repos",\n  restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5... backup@prod\n\n# En S3 compatible: activar Object Lock (Compliance/Governance)',
+      points: [
+        'Un atacante con acceso <code>root</code> en producción intenta borrar o cifrar los backups accesibles.',
+        'Una copia <strong>inmutable (WORM/append-only)</strong> o fuera de línea (<em>air-gapped</em>) impide su alteración.'
+      ],
+      caption: '<strong>Regla 1 (inmutable):</strong> garantiza que ni siquiera unas credenciales comprometidas puedan destruir el histórico de copias.'
+    },
+    {
+      active: [4], done: [0, 1, 2, 3],
+      badges: [{ t: 'Integridad verificada', c: 'ok' }, { t: 'RTO / RPO', c: '' }],
+      code: '# Verificar integridad criptográfica de bloques del repositorio\nborg check --verify-data /mnt/nas/repo-asir\n\n# Simulacro mensual de restauración en entorno aislado\nmkdir -p /tmp/restore-test && cd /tmp/restore-test\nborg extract /mnt/nas/repo-asir::prod-2026-10-15 etc/nginx',
+      points: [
+        'Una copia de seguridad cuya restauración no se ha probado es una <strong>hipótesis</strong>, no una garantía.',
+        'Los simulacros validan la <strong>Integridad</strong> real de los datos y miden el tiempo de recuperación (<strong>RTO</strong>).'
+      ],
+      caption: '<strong>Regla 0:</strong> cero errores tras comprobaciones automatizadas de integridad y pruebas periódicas de restauración.'
+    }
+  ];
+  let idx = 0, timer = null;
+  const btns = Array.from(document.querySelectorAll('.step-btn'));
+  const playBtn = document.getElementById('playBtn');
+  function render(i) {
+    idx = i;
+    btns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
+    const st = STEPS[i];
+    const cardsHtml = CARDS.map((c, k) => {
+      const cls = st.active.includes(k) ? 'digit-card active' : (st.done.includes(k) ? 'digit-card done' : 'digit-card');
+      return `<div class="${cls}"><span class="big-num">${c.num}</span><span class="d-title">${c.title}</span><span class="d-sub">${c.sub}</span></div>`;
+    }).join('');
+    document.getElementById('stage').innerHTML = `
+      <div class="digits">${cardsHtml}</div>
+      <div class="detail-grid">
+        <div class="code-box">${st.code.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</div>
+        <div class="card-info">
+          <div class="cia-row">${st.badges.map(b => `<span class="pill ${b.c}">${b.t}</span>`).join('')}</div>
+          <ul>${st.points.map(p => `<li>${p}</li>`).join('')}</ul>
+        </div>
+      </div>`;
+    document.getElementById('caption').innerHTML = st.caption;
+    notifyHeight();
+  }
+  function stopPlay() {
+    if (timer) { clearInterval(timer); timer = null; }
+    playBtn.setAttribute('aria-pressed', 'false');
+    playBtn.textContent = '▶ Play';
+  }
+  playBtn.addEventListener('click', () => {
+    if (timer) { stopPlay(); return; }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { render((idx + 1) % STEPS.length); return; }
+    playBtn.setAttribute('aria-pressed', 'true');
+    playBtn.textContent = '⏸ Pausa';
+    render(0);
+    timer = setInterval(() => { if (idx >= STEPS.length - 1) { stopPlay(); return; } render(idx + 1); }, 2000);
+  });
+  btns.forEach(b => b.addEventListener('click', () => { stopPlay(); render(Number(b.dataset.step)); }));
+  function notifyHeight() {
+    window.parent.postMessage({ type: 'anatomy-resize', id: 'ud01-cia-backup', height: Math.ceil(document.querySelector('.wrap').getBoundingClientRect().height) + 4 }, '*');
+  }
+  window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'anatomy-theme') { document.body.dataset.theme = e.data.theme === 'dark' ? 'dark' : 'light'; notifyHeight(); }
+  });
+  new ResizeObserver(notifyHeight).observe(document.querySelector('.wrap'));
+  render(0);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Arquitectura perimetral con DMZ fuerte y zonas de riesgo</title>
+<style>
+  :root {
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --surface: #f8fafc; --card: #ffffff; --border: #e2e8f0;
+    --fg: #0f172a; --muted: #475569; --code-bg: #0f172a; --code-fg: #e2e8f0;
+    --accent: #2563eb; --accent-soft: rgba(37, 99, 235, 0.12);
+    --ok: #059669; --ok-soft: rgba(5, 150, 105, 0.12); --ok-fg: #ffffff;
+    --warn: #d97706; --warn-soft: rgba(217, 119, 6, 0.14);
+    --danger: #dc2626; --danger-soft: rgba(220, 38, 38, 0.12);
+  }
+  body[data-theme="dark"] {
+    --surface: #1b1e25; --card: #21252e; --border: #2e3440;
+    --fg: #f1f5f9; --muted: #94a3b8; --code-bg: #101318; --code-fg: #e2e8f0;
+    --accent: #60a5fa; --accent-soft: rgba(96, 165, 250, 0.18);
+    --ok: #34d399; --ok-soft: rgba(52, 211, 153, 0.16); --ok-fg: #052e16;
+    --warn: #fbbf24; --warn-soft: rgba(251, 191, 36, 0.18);
+    --danger: #f87171; --danger-soft: rgba(248, 113, 113, 0.18);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; }
+  .wrap { width: 100%; padding: 2px; }
+  .shell { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 18px; background: var(--card); border-bottom: 1px solid var(--border); }
+  .title-group { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .fig-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+  .fig-title { font-size: 14px; font-weight: 650; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 180ms var(--ease); }
+  .btn:hover { border-color: var(--accent); color: var(--fg); }
+  .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+  body[data-theme="dark"] .btn[aria-pressed="true"] { color: #0b1220; }
+  .btn.play { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+  .btn.play:hover, .btn.play[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); }
+  .stage { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+  .zones { display: grid; grid-template-columns: 1fr auto 1.25fr auto 1fr; gap: 8px; align-items: stretch; }
+  @media (max-width: 760px) { .zones { grid-template-columns: 1fr; } }
+  .zone { background: var(--card); border: 1.5px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; opacity: 0.6; transition: all 220ms var(--ease); }
+  .zone.active { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .zone.wan.active { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+  .zone.dmz.active { border-color: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+  .zone.lan.active { border-color: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+  .fw { background: var(--surface); border: 1.5px dashed var(--border); border-radius: 10px; padding: 10px 8px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; gap: 4px; min-width: 92px; transition: all 220ms var(--ease); }
+  .fw.active { border-style: solid; border-color: var(--accent); background: var(--accent-soft); }
+  .fw-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 800; color: var(--fg); }
+  .fw-sub { font-size: 10.5px; color: var(--muted); }
+  .z-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--muted); }
+  .z-title { font-size: 13.5px; font-weight: 700; }
+  .z-items { list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 11.8px; color: var(--muted); margin-top: 2px; }
+  .z-items li { padding: 3px 6px; border-radius: 5px; background: var(--surface); border: 1px solid var(--border); color: var(--fg); }
+  .policy-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 720px) { .policy-bar { grid-template-columns: 1fr; } }
+  .p-card { background: var(--card); border: 1px solid var(--border); border-radius: 9px; padding: 11px 13px; display: flex; flex-direction: column; gap: 5px; font-size: 12.4px; line-height: 1.45; }
+  .p-head { font-size: 11px; font-weight: 800; text-transform: uppercase; color: var(--accent); }
+  .p-head.block { color: var(--danger); }
+  .p-head.allow { color: var(--ok); }
+  .footer { display: block; padding: 12px 18px; background: var(--card); border-top: 1px solid var(--border); font-size: 12.8px; line-height: 1.5; }
+  .footer strong { color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="shell">
+    <div class="topbar">
+      <div class="title-group">
+        <span class="fig-tag">FIG. 3.1</span>
+        <span class="fig-title">Seguridad perimetral: subred protegida fuerte (doble cortafuegos + DMZ)</span>
+      </div>
+      <div class="controls" role="group" aria-label="Flujos perimetrales">
+        <button class="btn play" id="playBtn" type="button" aria-pressed="false">▶ Play</button>
+        <button class="btn step-btn" data-step="0" type="button" aria-pressed="true">WAN → DMZ</button>
+        <button class="btn step-btn" data-step="1" type="button" aria-pressed="false">DMZ → LAN (Bloqueo)</button>
+        <button class="btn step-btn" data-step="2" type="button" aria-pressed="false">VPN → LAN</button>
+        <button class="btn step-btn" data-step="3" type="button" aria-pressed="false">Débil vs. Fuerte</button>
+      </div>
+    </div>
+    <div class="stage" id="stage"></div>
+    <div class="footer" id="caption"></div>
+  </div>
+</div>
+<script>
+(() => {
+  const STEPS = [
+    {
+      active: ['wan', 'fw1', 'dmz'],
+      allow: 'Internet solo alcanza servicios publicados explícitamente en la DMZ (TCP 443 HTTPS, UDP 51820 WireGuard) a través de FW Exterior.',
+      block: 'Cualquier intento directo desde WAN hacia la LAN interna (10.20.0.0/24) o puertos administrativos (22/3306) se descarta en FW Exterior.',
+      caption: '<strong>Flujo WAN → DMZ:</strong> los servidores públicos (proxy inverso, web, correo) viven aislados en la zona desmilitarizada.'
+    },
+    {
+      active: ['dmz', 'fw2'],
+      allow: 'Si una app en DMZ necesita consultar una BD interna, FW Interior solo abre el puerto exacto (p. ej. 5432) desde la IP de esa app y con TLS.',
+      block: 'Un atacante que comprometa un servidor web en DMZ choca contra FW Interior: no puede escanear ni moverse libremente hacia la LAN.',
+      caption: '<strong>Contención DMZ → LAN:</strong> el segundo cortafuegos impide el movimiento lateral y protege los activos críticos de la red interna.'
+    },
+    {
+      active: ['wan', 'fw1', 'dmz', 'fw2', 'lan'],
+      allow: 'El administrador remoto se autentica en la pasarela VPN (WireGuard / SSH Ed25519 + MFA + RADIUS) y accede solo a subredes autorizadas.',
+      block: 'Los equipos remotos nunca se conectan por RDP/SSH directo a servidores internos sin pasar por el túnel cifrado y la auditoría de acceso.',
+      caption: '<strong>Acceso remoto seguro:</strong> centraliza autenticación, cifrado y trazabilidad en una única pasarela endurecida.'
+    },
+    {
+      active: ['fw1', 'fw2', 'dmz', 'lan'],
+      allow: 'Subred protegida fuerte (2 cortafuegos en serie, idealmente de distinto fabricante/SO): defensa en profundidad real frente a fallos de un equipo.',
+      block: 'Subred protegida débil (1 cortafuegos con 3 tarjetas: WAN/DMZ/LAN): más económica para pymes, pero un único punto de fallo o compromiso.',
+      caption: '<strong>Comparativa arquitectónica:</strong> la DMZ fuerte elimina el punto único de fallo lógico entre el perímetro externo y la LAN corporativa.'
+    }
+  ];
+  let idx = 0, timer = null;
+  const btns = Array.from(document.querySelectorAll('.step-btn'));
+  const playBtn = document.getElementById('playBtn');
+  function render(i) {
+    idx = i;
+    btns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
+    const s = STEPS[i];
+    const on = (k) => s.active.includes(k) ? 'active' : '';
+    document.getElementById('stage').innerHTML = `
+      <div class="zones">
+        <div class="zone wan ${on('wan')}">
+          <span class="z-tag">Riesgo alto · Externa</span>
+          <span class="z-title">WAN / Internet</span>
+          <ul class="z-items"><li>Usuarios públicos</li><li>Teletrabajo remoto</li><li>Tráfico hostil</li></ul>
+        </div>
+        <div class="fw ${on('fw1')}"><span class="fw-name">FW Exterior</span><span class="fw-sub">Perímetro 1<br>nftables / OPNsense</span></div>
+        <div class="zone dmz ${on('dmz')}">
+          <span class="z-tag">Riesgo medio · 172.16.10.0/24</span>
+          <span class="z-title">DMZ (Zona Desmilitarizada)</span>
+          <ul class="z-items"><li>Proxy inverso TLS / Web</li><li>Pasarela VPN / Bastión SSH</li><li>Balanceador HAProxy</li></ul>
+        </div>
+        <div class="fw ${on('fw2')}"><span class="fw-name">FW Interior</span><span class="fw-sub">Perímetro 2<br>Aislamiento LAN</span></div>
+        <div class="zone lan ${on('lan')}">
+          <span class="z-tag">Confianza · 10.20.0.0/24</span>
+          <span class="z-title">LAN Interna</span>
+          <ul class="z-items"><li>Bases de datos / ERP</li><li>LDAP / FreeRADIUS</li><li>Equipos de trabajo</li></ul>
+        </div>
+      </div>
+      <div class="policy-bar">
+        <div class="p-card"><span class="p-head allow">✓ Tráfico autorizado / Ventaja</span><span>${s.allow}</span></div>
+        <div class="p-card"><span class="p-head block">✕ Tráfico bloqueado / Riesgo mitigado</span><span>${s.block}</span></div>
+      </div>`;
+    document.getElementById('caption').innerHTML = s.caption;
+    notifyHeight();
+  }
+  function stopPlay() {
+    if (timer) { clearInterval(timer); timer = null; }
+    playBtn.setAttribute('aria-pressed', 'false');
+    playBtn.textContent = '▶ Play';
+  }
+  playBtn.addEventListener('click', () => {
+    if (timer) { stopPlay(); return; }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { render((idx + 1) % STEPS.length); return; }
+    playBtn.setAttribute('aria-pressed', 'true');
+    playBtn.textContent = '⏸ Pausa';
+    render(0);
+    timer = setInterval(() => { if (idx >= STEPS.length - 1) { stopPlay(); return; } render(idx + 1); }, 2000);
+  });
+  btns.forEach(b => b.addEventListener('click', () => { stopPlay(); render(Number(b.dataset.step)); }));
+  function notifyHeight() {
+    window.parent.postMessage({ type: 'anatomy-resize', id: 'ud03-dmz-perimetral', height: Math.ceil(document.querySelector('.wrap').getBoundingClientRect().height) + 4 }, '*');
+  }
+  window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'anatomy-theme') { document.body.dataset.theme = e.data.theme === 'dark' ? 'dark' : 'light'; notifyHeight(); }
+  });
+  new ResizeObserver(notifyHeight).observe(document.querySelector('.wrap'));
+  render(0);
+})();
+</script>
+</body>
+</html>

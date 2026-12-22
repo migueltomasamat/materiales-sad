@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Figuras legales, derechos ARSULIPO y brechas 72 h en RGPD/LOPDGDD</title>
+<style>
+  :root {
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --surface: #f8fafc; --card: #ffffff; --border: #e2e8f0;
+    --fg: #0f172a; --muted: #475569;
+    --accent: #2563eb; --accent-soft: rgba(37, 99, 235, 0.12);
+    --ok: #059669; --ok-soft: rgba(5, 150, 105, 0.12); --ok-fg: #ffffff;
+    --warn: #d97706; --warn-soft: rgba(217, 119, 6, 0.14);
+    --danger: #dc2626; --danger-soft: rgba(220, 38, 38, 0.12);
+  }
+  body[data-theme="dark"] {
+    --surface: #1b1e25; --card: #21252e; --border: #2e3440;
+    --fg: #f1f5f9; --muted: #94a3b8;
+    --accent: #60a5fa; --accent-soft: rgba(96, 165, 250, 0.18);
+    --ok: #34d399; --ok-soft: rgba(52, 211, 153, 0.16); --ok-fg: #052e16;
+    --warn: #fbbf24; --warn-soft: rgba(251, 191, 36, 0.18);
+    --danger: #f87171; --danger-soft: rgba(248, 113, 113, 0.18);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; }
+  .wrap { width: 100%; padding: 2px; }
+  .shell { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 18px; background: var(--card); border-bottom: 1px solid var(--border); }
+  .title-group { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .fig-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+  .fig-title { font-size: 14px; font-weight: 650; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 180ms var(--ease); }
+  .btn:hover { border-color: var(--accent); color: var(--fg); }
+  .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+  body[data-theme="dark"] .btn[aria-pressed="true"] { color: #0b1220; }
+  .btn.play { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+  .btn.play:hover, .btn.play[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); }
+  .stage { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+  .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (max-width: 720px) { .cards { grid-template-columns: 1fr 1fr; } }
+  .c { background: var(--card); border: 1.5px solid var(--border); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 5px; }
+  .c.hi { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .c.warn { border-color: var(--warn); background: var(--warn-soft); }
+  .c-k { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--accent); }
+  .c.warn .c-k { color: var(--warn); }
+  .c-t { font-size: 13px; font-weight: 700; }
+  .c-d { font-size: 11.8px; color: var(--muted); line-height: 1.4; }
+  .panel { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .panel-title { font-size: 12.5px; font-weight: 700; color: var(--accent); }
+  .panel ul { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12.2px; line-height: 1.45; }
+  @media (max-width: 680px) { .panel ul { grid-template-columns: 1fr; } }
+  .panel li { padding: 7px 10px; border-radius: 7px; background: var(--surface); border: 1px solid var(--border); }
+  .footer { display: block; padding: 12px 18px; background: var(--card); border-top: 1px solid var(--border); font-size: 12.8px; line-height: 1.5; }
+  .footer strong { color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="shell">
+    <div class="topbar">
+      <div class="title-group">
+        <span class="fig-tag">FIG. 7.1</span>
+        <span class="fig-title">Ecosistema RGPD / LOPDGDD: figuras, derechos ARSULIPO y brechas</span>
+      </div>
+      <div class="controls" role="group" aria-label="Bloques RGPD">
+        <button class="btn play" id="playBtn" type="button" aria-pressed="false">▶ Play</button>
+        <button class="btn step-btn" data-step="0" type="button" aria-pressed="true">1. Figuras legales</button>
+        <button class="btn step-btn" data-step="1" type="button" aria-pressed="false">2. Derechos ARSULIPO</button>
+        <button class="btn step-btn" data-step="2" type="button" aria-pressed="false">3. Medidas Art. 32</button>
+        <button class="btn step-btn" data-step="3" type="button" aria-pressed="false">4. Brecha en 72 h</button>
+      </div>
+    </div>
+    <div class="stage" id="stage"></div>
+    <div class="footer" id="caption"></div>
+  </div>
+</div>
+<script>
+(() => {
+  const STEPS = [
+    {
+      cards: [
+        { k: 'Titular', t: 'Interesado', d: 'Persona física identificada o identificable dueña de sus datos.', cls: 'hi' },
+        { k: 'Decide fin y medios', t: 'Responsable', d: 'Empresa o institución (p. ej. el IES o comercio) que trata datos.', cls: 'hi' },
+        { k: 'Por cuenta de', t: 'Encargado', d: 'Proveedor cloud, hosting o asesoría sujeto a contrato Art. 28.', cls: '' },
+        { k: 'Supervisión', t: 'DPD y AEPD', d: 'Delegado interno/externo + Autoridad de control española.', cls: '' }
+      ],
+      pTitle: 'Claves de responsabilidad proactiva (Accountability)',
+      items: [
+        '<strong>Registro de Actividades (RAT):</strong> inventario interno de tratamientos, finalidades, plazos y medidas.',
+        '<strong>Contrato de Encargo (Art. 28):</strong> obligatorio al alojar bases de datos en proveedores cloud o SaaS.',
+        '<strong>DPD obligatorio:</strong> centros docentes, administraciones públicas, sanidad y tratamientos a gran escala.',
+        '<strong>Bases legitimadoras:</strong> consentimiento explícito, contrato, obligación legal, interés vital, público o legítimo.'
+      ],
+      caption: '<strong>Figuras RGPD/LOPDGDD:</strong> el administrador de sistemas suele operar desde el Responsable o el Encargado y debe respetar siempre los límites del contrato.'
+    },
+    {
+      cards: [
+        { k: 'A · R', t: 'Acceso y Rectificación', d: 'Conocer qué datos se tratan y corregir errores inexactos.', cls: 'hi' },
+        { k: 'SU · LI', t: 'Supresión y Limitación', d: 'Derecho al olvido o bloqueo temporal del tratamiento.', cls: 'hi' },
+        { k: 'PO', t: 'Portabilidad', d: 'Recibir datos en formato estructurado (CSV/JSON) para migrar.', cls: 'hi' },
+        { k: 'O + Auto', t: 'Oposición', d: 'Oponerse a perfiles automatizados o marketing directo.', cls: '' }
+      ],
+      pTitle: 'Obligaciones técnicas para atender derechos (plazo general: 1 mes)',
+      items: [
+        '<strong>Verificación de identidad:</strong> confirmar que quien solicita el derecho es realmente el interesado.',
+        '<strong>Exportación limpia:</strong> disponer de consultas o endpoints que generen JSON/CSV legible.',
+        '<strong>Borrado y bloqueo (Art. 32 LOPDGDD):</strong> eliminar de producción y conservar bloqueado solo si hay deber legal.',
+        '<strong>Gratuito y transparente:</strong> el plazo de 1 mes solo es prorrogable 2 meses adicionales en casos complejos.'
+      ],
+      caption: '<strong>Derechos ARSULIPO:</strong> las bases de datos y aplicaciones deben diseñarse desde el inicio para localizar, exportar y suprimir datos personales.'
+    },
+    {
+      cards: [
+        { k: 'Cifrado', t: 'Reposo y tránsito', d: 'TLS 1.3 en red, LUKS/cifrado en discos y backups cifrados.', cls: 'hi' },
+        { k: 'Acceso', t: 'Mínimo privilegio', d: 'Cuentas nominales, RBAC, MFA y registro de accesos.', cls: 'hi' },
+        { k: 'Resiliencia', t: 'CIA + Backups', d: 'Alta disponibilidad y pruebas periódicas de restauración.', cls: '' },
+        { k: 'Diseño', t: 'Privacy by Design', d: 'Minimización de datos y seudonimización desde el diseño.', cls: '' }
+      ],
+      pTitle: 'Traducción técnica del artículo 32 del RGPD en ASIR',
+      items: [
+        '<strong>Prohibidas cuentas compartidas:</strong> sin trazabilidad nominal no puede auditarse quién accedió a datos sensibles.',
+        '<strong>Datos de categoría especial (Art. 9):</strong> salud, biometría identificativa o ideología exigen protección reforzada.',
+        '<strong>EIPD obligatoria:</strong> evaluación de impacto previa ante tratamientos de alto riesgo o nuevas tecnologías.',
+        '<strong>Verificación regular:</strong> auditorías técnicas (Lynis, escaneos, revisiones de permisos) documentadas.'
+      ],
+      caption: '<strong>Seguridad basada en el riesgo:</strong> el RGPD no impone una lista cerrada, sino medidas proporcionales al riesgo real para los derechos de las personas.'
+    },
+    {
+      cards: [
+        { k: 't = 0 h', t: 'Detección y contención', d: 'Aislar sistemas, preservar logs/forense y evaluar alcance.', cls: 'warn' },
+        { k: '≤ 72 horas', t: 'Notificación AEPD', d: 'Obligatoria si hay riesgo para derechos y libertades.', cls: 'warn' },
+        { k: 'Sin dilación', t: 'Aviso a afectados', d: 'Obligatorio si existe alto riesgo (salvo datos cifrados).', cls: 'hi' },
+        { k: 'Registro', t: 'Documentar siempre', d: 'Anotar toda brecha, causas y medidas correctoras.', cls: '' }
+      ],
+      pTitle: 'Excepción clave del cifrado y régimen sancionador',
+      items: [
+        '<strong>Valor del cifrado:</strong> si los datos robados estaban cifrados con clave no comprometida, puede evitarse avisar a afectados.',
+        '<strong>Notificación por fases:</strong> si en 72 h no se conoce todo el detalle, se envía aviso inicial y se amplía después.',
+        '<strong>Sanciones RGPD:</strong> hasta 20 M€ o el 4 % de la facturación anual global en infracciones muy graves.',
+        '<strong>Coordinación técnica:</strong> el administrador colabora con el DPD y documenta evidencias sin destruir trazas.'
+      ],
+      caption: '<strong>Brechas de seguridad:</strong> las 72 horas cuentan desde que la organización tiene constancia cierta del incidente.'
+    }
+  ];
+  let idx = 0, timer = null;
+  const btns = Array.from(document.querySelectorAll('.step-btn'));
+  const playBtn = document.getElementById('playBtn');
+  function render(i) {
+    idx = i;
+    btns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
+    const s = STEPS[i];
+    document.getElementById('stage').innerHTML = `
+      <div class="cards">${s.cards.map(c => `<div class="c ${c.cls}"><span class="c-k">${c.k}</span><span class="c-t">${c.t}</span><span class="c-d">${c.d}</span></div>`).join('')}</div>
+      <div class="panel"><span class="panel-title">${s.pTitle}</span><ul>${s.items.map(x => `<li>${x}</li>`).join('')}</ul></div>`;
+    document.getElementById('caption').innerHTML = s.caption;
+    notifyHeight();
+  }
+  function stopPlay() {
+    if (timer) { clearInterval(timer); timer = null; }
+    playBtn.setAttribute('aria-pressed', 'false');
+    playBtn.textContent = '▶ Play';
+  }
+  playBtn.addEventListener('click', () => {
+    if (timer) { stopPlay(); return; }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { render((idx + 1) % STEPS.length); return; }
+    playBtn.setAttribute('aria-pressed', 'true');
+    playBtn.textContent = '⏸ Pausa';
+    render(0);
+    timer = setInterval(() => { if (idx >= STEPS.length - 1) { stopPlay(); return; } render(idx + 1); }, 2000);
+  });
+  btns.forEach(b => b.addEventListener('click', () => { stopPlay(); render(Number(b.dataset.step)); }));
+  function notifyHeight() {
+    window.parent.postMessage({ type: 'anatomy-resize', id: 'ud07-roles-rgpd', height: Math.ceil(document.querySelector('.wrap').getBoundingClientRect().height) + 4 }, '*');
+  }
+  window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'anatomy-theme') { document.body.dataset.theme = e.data.theme === 'dark' ? 'dark' : 'light'; notifyHeight(); }
+  });
+  new ResizeObserver(notifyHeight).observe(document.querySelector('.wrap'));
+  render(0);
+})();
+</script>
+</body>
+</html>

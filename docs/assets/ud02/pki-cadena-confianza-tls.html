@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>PKI X.509: cadena de confianza y handshake TLS 1.3</title>
+<style>
+  :root {
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --surface: #f8fafc; --card: #ffffff; --border: #e2e8f0;
+    --fg: #0f172a; --muted: #475569; --code-bg: #0f172a; --code-fg: #e2e8f0;
+    --accent: #2563eb; --accent-soft: rgba(37, 99, 235, 0.12);
+    --ok: #059669; --ok-soft: rgba(5, 150, 105, 0.12); --ok-fg: #ffffff;
+    --warn: #d97706; --warn-soft: rgba(217, 119, 6, 0.14);
+  }
+  body[data-theme="dark"] {
+    --surface: #1b1e25; --card: #21252e; --border: #2e3440;
+    --fg: #f1f5f9; --muted: #94a3b8; --code-bg: #101318; --code-fg: #e2e8f0;
+    --accent: #60a5fa; --accent-soft: rgba(96, 165, 250, 0.18);
+    --ok: #34d399; --ok-soft: rgba(52, 211, 153, 0.16); --ok-fg: #052e16;
+    --warn: #fbbf24; --warn-soft: rgba(251, 191, 36, 0.18);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; }
+  .wrap { width: 100%; padding: 2px; }
+  .shell { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 18px; background: var(--card); border-bottom: 1px solid var(--border); }
+  .title-group { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .fig-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+  .fig-title { font-size: 14px; font-weight: 650; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 180ms var(--ease); }
+  .btn:hover { border-color: var(--accent); color: var(--fg); }
+  .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+  body[data-theme="dark"] .btn[aria-pressed="true"] { color: #0b1220; }
+  .btn.play { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+  .btn.play:hover, .btn.play[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); }
+  .stage { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+  .chain { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (max-width: 720px) { .chain { grid-template-columns: 1fr 1fr; } }
+  .cert { background: var(--card); border: 1.5px solid var(--border); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 5px; opacity: 0.55; transition: all 220ms var(--ease); }
+  .cert.active { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .cert.done { opacity: 0.92; border-color: var(--ok); }
+  .c-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--muted); }
+  .cert.active .c-tag { color: var(--accent); }
+  .cert.done .c-tag { color: var(--ok); }
+  .c-title { font-size: 13px; font-weight: 700; }
+  .c-desc { font-size: 11.8px; color: var(--muted); line-height: 1.4; }
+  .c-badge { margin-top: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.8px; padding: 3px 7px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); width: fit-content; }
+  .detail { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; }
+  @media (max-width: 720px) { .detail { grid-template-columns: 1fr; } }
+  .code-box { background: var(--code-bg); color: var(--code-fg); border-radius: 10px; padding: 12px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.6px; line-height: 1.6; border: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .notes { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .pill { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; width: fit-content; background: var(--accent-soft); color: var(--accent); }
+  .notes ul { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 12.3px; line-height: 1.45; }
+  .notes li { padding: 6px 9px; border-radius: 7px; background: var(--surface); border: 1px solid var(--border); }
+  .footer { display: block; padding: 12px 18px; background: var(--card); border-top: 1px solid var(--border); font-size: 12.8px; line-height: 1.5; }
+  .footer strong { color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="shell">
+    <div class="topbar">
+      <div class="title-group">
+        <span class="fig-tag">FIG. 2.1</span>
+        <span class="fig-title">Infraestructura de Clave Pública (PKI X.509) y validación TLS 1.3</span>
+      </div>
+      <div class="controls" role="group" aria-label="Etapas PKI y TLS">
+        <button class="btn play" id="playBtn" type="button" aria-pressed="false">▶ Play</button>
+        <button class="btn step-btn" data-step="0" type="button" aria-pressed="true">1. CA Raíz</button>
+        <button class="btn step-btn" data-step="1" type="button" aria-pressed="false">2. CA Intermedia</button>
+        <button class="btn step-btn" data-step="2" type="button" aria-pressed="false">3. Cert. Servidor</button>
+        <button class="btn step-btn" data-step="3" type="button" aria-pressed="false">4. Validación TLS 1.3</button>
+      </div>
+    </div>
+    <div class="stage" id="stage"></div>
+    <div class="footer" id="caption"></div>
+  </div>
+</div>
+<script>
+(() => {
+  const NODES = [
+    { tag: 'Ancla offline', title: 'CA Raíz (Root CA)', desc: 'Certificado autofirmado preinstalado en el almacén del SO/navegador.', badge: 'CA:TRUE · 10–20 años' },
+    { tag: 'Emisora operativa', title: 'CA Intermedia', desc: 'Firmada por la Raíz; emite y revoca certificados diarios (p. ej. Let\'s Encrypt E5/R11).', badge: 'pathlen:0 · 3–5 años' },
+    { tag: 'Hoja (Leaf)', title: 'Certificado X.509', desc: 'Vincula el dominio SAN con la clave pública del servidor.', badge: 'SAN · 90 días ACME' },
+    { tag: 'Cliente HTTPS', title: 'Verificador TLS 1.3', desc: 'Valida firmas, fechas, SAN, revocación y negocia clave efímera X25519.', badge: '1-RTT · PFS' }
+  ];
+  const STEPS = [
+    {
+      active: [0], done: [],
+      pill: 'Nivel 1 · Almacén de confianza raíz',
+      code: '# Almacén de CA raíz confiables en Debian/Ubuntu\n/etc/ssl/certs/ca-certificates.crt\n\n# Instalar CA privada de laboratorio en clientes Linux\nsudo cp ca-asir.crt /usr/local/share/ca-certificates/\nsudo update-ca-certificates',
+      points: [
+        'La clave privada de una <strong>CA Raíz</strong> comercial permanece desconectada (<em>offline</em> en HSM) para evitar compromisos catastróficos.',
+        'Los clientes confían en ella porque su certificado raíz viene precargado en el sistema o desplegado por política interna.'
+      ],
+      caption: '<strong>1. CA Raíz:</strong> constituye la raíz de confianza; solo firma certificados de autoridades intermedias.'
+    },
+    {
+      active: [1], done: [0],
+      pill: 'Nivel 2 · Delegación y aislamiento de riesgo',
+      code: '# Cadena enviada por el servidor (fullchain.pem)\n# 1) Certificado del servidor (leaf)\n# 2) Certificado de la CA intermedia\nopenssl verify -CAfile ca-raiz.crt -untrusted ca-intermedia.crt web.crt',
+      points: [
+        'Si una CA intermedia se ve comprometida, puede revocarse sin sustituir la CA raíz en millones de dispositivos.',
+        'El servidor web debe entregar <code>fullchain.pem</code> (hoja + intermedia), nunca solo el certificado hoja.'
+      ],
+      caption: '<strong>2. CA Intermedia:</strong> firma los CSR de los servidores tras validar el control del dominio (HTTP-01 / DNS-01 en ACME).'
+    },
+    {
+      active: [2], done: [0, 1],
+      pill: 'Nivel 3 · Emisión ACME / OpenSSL con SAN',
+      code: '# Emisión automática y renovación gratuita con Certbot\nsudo certbot --nginx -d portal.ejemplo.es --key-type ecdsa\n\n# Inspeccionar SAN y fechas de validez\nopenssl x509 -in /etc/letsencrypt/live/portal.ejemplo.es/cert.pem \\\n  -noout -subject -issuer -dates -ext subjectAltName',
+      points: [
+        'La validez corta (<strong>90 días</strong> en Let\'s Encrypt) reduce la ventana de exposición y fuerza la automatización.',
+        'Los navegadores validan el nombre de host contra la extensión <strong>SAN</strong> (<em>Subject Alternative Name</em>).'
+      ],
+      caption: '<strong>3. Certificado servidor:</strong> la clave privada jamás sale del servidor; solo se envía la solicitud firmada (CSR) a la CA.'
+    },
+    {
+      active: [3], done: [0, 1, 2],
+      pill: 'Nivel 4 · Handshake TLS 1.3 (1-RTT + Secreto Perfecto)',
+      code: '# Verificar cadena, protocolo TLS 1.3 y cifrado negociado\nopenssl s_client -connect portal.ejemplo.es:443 -tls1_3 -brief\n\n# Resultado esperado:\n# Protocol version: TLSv1.3\n# Ciphersuite: TLS_AES_256_GCM_SHA384 · Peer certificate OK',
+      points: [
+        '<strong>TLS 1.3</strong> elimina cifrados débiles (RC4, 3DES, RSA estático) y garantiza <em>Perfect Forward Secrecy</em> (ECDHE/X25519).',
+        'El cliente comprueba cadena hasta la Raíz, vigencia temporal, coincidencia SAN y estado de revocación (CRL/OCSP).'
+      ],
+      caption: '<strong>4. Handshake TLS 1.3:</strong> en un solo viaje de ida y vuelta autentica al servidor y establece cifrado AEAD para toda la sesión.'
+    }
+  ];
+  let idx = 0, timer = null;
+  const btns = Array.from(document.querySelectorAll('.step-btn'));
+  const playBtn = document.getElementById('playBtn');
+  function render(i) {
+    idx = i;
+    btns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
+    const s = STEPS[i];
+    const html = NODES.map((n, k) => {
+      const cls = s.active.includes(k) ? 'cert active' : (s.done.includes(k) ? 'cert done' : 'cert');
+      return `<div class="${cls}"><span class="c-tag">${n.tag}</span><span class="c-title">${n.title}</span><span class="c-desc">${n.desc}</span><span class="c-badge">${n.badge}</span></div>`;
+    }).join('');
+    document.getElementById('stage').innerHTML = `
+      <div class="chain">${html}</div>
+      <div class="detail">
+        <div class="code-box">${s.code.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</div>
+        <div class="notes"><span class="pill">${s.pill}</span><ul>${s.points.map(p => `<li>${p}</li>`).join('')}</ul></div>
+      </div>`;
+    document.getElementById('caption').innerHTML = s.caption;
+    notifyHeight();
+  }
+  function stopPlay() {
+    if (timer) { clearInterval(timer); timer = null; }
+    playBtn.setAttribute('aria-pressed', 'false');
+    playBtn.textContent = '▶ Play';
+  }
+  playBtn.addEventListener('click', () => {
+    if (timer) { stopPlay(); return; }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { render((idx + 1) % STEPS.length); return; }
+    playBtn.setAttribute('aria-pressed', 'true');
+    playBtn.textContent = '⏸ Pausa';
+    render(0);
+    timer = setInterval(() => { if (idx >= STEPS.length - 1) { stopPlay(); return; } render(idx + 1); }, 2000);
+  });
+  btns.forEach(b => b.addEventListener('click', () => { stopPlay(); render(Number(b.dataset.step)); }));
+  function notifyHeight() {
+    window.parent.postMessage({ type: 'anatomy-resize', id: 'ud02-pki-tls', height: Math.ceil(document.querySelector('.wrap').getBoundingClientRect().height) + 4 }, '*');
+  }
+  window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'anatomy-theme') { document.body.dataset.theme = e.data.theme === 'dark' ? 'dark' : 'light'; notifyHeight(); }
+  });
+  new ResizeObserver(notifyHeight).observe(document.querySelector('.wrap'));
+  render(0);
+})();
+</script>
+</body>
+</html>

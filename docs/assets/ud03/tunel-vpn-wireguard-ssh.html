@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Túnel VPN WireGuard frente a pasarela OpenSSH + MFA</title>
+<style>
+  :root {
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --surface: #f8fafc; --card: #ffffff; --border: #e2e8f0;
+    --fg: #0f172a; --muted: #475569; --code-bg: #0f172a; --code-fg: #e2e8f0;
+    --accent: #2563eb; --accent-soft: rgba(37, 99, 235, 0.12);
+    --ok: #059669; --ok-soft: rgba(5, 150, 105, 0.12); --ok-fg: #ffffff;
+    --purple: #7c3aed; --purple-soft: rgba(124, 58, 237, 0.12);
+  }
+  body[data-theme="dark"] {
+    --surface: #1b1e25; --card: #21252e; --border: #2e3440;
+    --fg: #f1f5f9; --muted: #94a3b8; --code-bg: #101318; --code-fg: #e2e8f0;
+    --accent: #60a5fa; --accent-soft: rgba(96, 165, 250, 0.18);
+    --ok: #34d399; --ok-soft: rgba(52, 211, 153, 0.16); --ok-fg: #052e16;
+    --purple: #a78bfa; --purple-soft: rgba(167, 139, 250, 0.18);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; }
+  .wrap { width: 100%; padding: 2px; }
+  .shell { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 18px; background: var(--card); border-bottom: 1px solid var(--border); }
+  .title-group { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .fig-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+  .fig-title { font-size: 14px; font-weight: 650; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 180ms var(--ease); }
+  .btn:hover { border-color: var(--accent); color: var(--fg); }
+  .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+  body[data-theme="dark"] .btn[aria-pressed="true"] { color: #0b1220; }
+  .btn.play { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+  .btn.play:hover, .btn.play[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); }
+  .stage { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+  .tunnel-bar { display: grid; grid-template-columns: 1fr 1.6fr 1fr; gap: 10px; align-items: stretch; }
+  @media (max-width: 720px) { .tunnel-bar { grid-template-columns: 1fr; } }
+  .ep { background: var(--card); border: 1.5px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 5px; }
+  .ep.active { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .pipe { background: var(--ok-soft); border: 1.5px solid var(--ok); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; justify-content: center; gap: 6px; text-align: center; }
+  .ep-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--muted); }
+  .pipe .ep-tag { color: var(--ok); }
+  .ep-title { font-size: 13.5px; font-weight: 700; }
+  .ep-sub { font-size: 12px; color: var(--muted); line-height: 1.4; }
+  .ep-ip { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; padding: 3px 7px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); width: fit-content; }
+  .pipe .ep-ip { margin: 0 auto; background: var(--card); }
+  .detail { display: grid; grid-template-columns: 1.2fr 1fr; gap: 12px; }
+  @media (max-width: 720px) { .detail { grid-template-columns: 1fr; } }
+  .code-box { background: var(--code-bg); color: var(--code-fg); border-radius: 10px; padding: 12px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.6px; line-height: 1.6; border: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .notes { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .pill { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; width: fit-content; background: var(--purple-soft); color: var(--purple); }
+  .notes ul { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 12.3px; line-height: 1.45; }
+  .notes li { padding: 6px 9px; border-radius: 7px; background: var(--surface); border: 1px solid var(--border); }
+  .footer { display: block; padding: 12px 18px; background: var(--card); border-top: 1px solid var(--border); font-size: 12.8px; line-height: 1.5; }
+  .footer strong { color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="shell">
+    <div class="topbar">
+      <div class="title-group">
+        <span class="fig-tag">FIG. 3.2</span>
+        <span class="fig-title">Acceso remoto seguro: WireGuard (L3), OpenSSH (L7) y autenticación centralizada</span>
+      </div>
+      <div class="controls" role="group" aria-label="Modos de acceso remoto">
+        <button class="btn play" id="playBtn" type="button" aria-pressed="false">▶ Play</button>
+        <button class="btn step-btn" data-step="0" type="button" aria-pressed="true">WireGuard (L3)</button>
+        <button class="btn step-btn" data-step="1" type="button" aria-pressed="false">OpenSSH + MFA</button>
+        <button class="btn step-btn" data-step="2" type="button" aria-pressed="false">IPsec / OpenVPN</button>
+        <button class="btn step-btn" data-step="3" type="button" aria-pressed="false">RADIUS / LDAP</button>
+      </div>
+    </div>
+    <div class="stage" id="stage"></div>
+    <div class="footer" id="caption"></div>
+  </div>
+</div>
+<script>
+(() => {
+  const STEPS = [
+    {
+      left: { tag: 'Cliente remoto', title: 'Portátil / Sede', sub: 'Interfaz wg0 en el kernel Linux/macOS/Win.', ip: '10.88.0.2/32' },
+      mid: { tag: 'Túnel VPN Capa 3 · Noise', title: 'ChaCha20-Poly1305 + Curve25519', sub: 'Encapsula paquetes IP dentro de datagramas UDP silenciosos.', ip: 'UDP 51820 · Cryptokey Routing' },
+      right: { tag: 'Pasarela DMZ', title: 'Gateway WireGuard', sub: 'Enruta tráfico permitido hacia la LAN interna.', ip: '10.88.0.1 → 10.20.0.0/24' },
+      pill: 'VPN moderna en kernel Linux',
+      code: '# /etc/wireguard/wg0.conf (Pasarela)\n[Interface]\nAddress = 10.88.0.1/24\nListenPort = 51820\nPrivateKey = <CLAVE_PRIVADA_SERVIDOR>\n\n[Peer]\nPublicKey = <CLAVE_PUBLICA_CLIENTE>\nAllowedIPs = 10.88.0.2/32',
+      points: [
+        '<strong>Stealth por diseño:</strong> si un paquete UDP no trae clave válida, WireGuard no responde nada (invisible a escaneos).',
+        '<code>AllowedIPs</code> actúa simultáneamente como tabla de enrutamiento y lista de control de acceso criptográfica.'
+      ],
+      caption: '<strong>WireGuard:</strong> VPN de capa 3 minimalista, ultrarrápida y con criptografía moderna sin negociación compleja de suites.'
+    },
+    {
+      left: { tag: 'Administrador', title: 'Cliente OpenSSH', sub: 'Llave Ed25519 + código TOTP (MFA).', ip: 'ssh -J bastion srv-bd' },
+      mid: { tag: 'Túnel Capa 7 · TCP 22', title: 'OpenSSH + Port Forwarding', sub: 'Cifrado autenticado + reenvío local (-L) o ProxyJump.', ip: 'Ed25519 + PAM TOTP' },
+      right: { tag: 'Bastión endurecido', title: 'Jump Host Linux', sub: 'Único punto SSH con acceso a la red interna.', ip: 'PermitRootLogin no' },
+      pill: 'Acceso administrativo de mínimo privilegio',
+      code: '# Túnel local hacia un panel interno sin exponerlo a WAN\nssh -L 8443:10.20.0.50:443 admin@bastion.asir.local\n\n# /etc/ssh/sshd_config.d/99-mfa.conf\nPasswordAuthentication no\nAuthenticationMethods publickey,keyboard-interactive',
+      points: [
+        'Exigir <code>publickey,keyboard-interactive</code> obliga a presentar tanto la llave privada como el código temporal TOTP.',
+        '<code>ProxyJump (-J)</code> evita almacenar claves privadas en el servidor bastión intermedio.'
+      ],
+      caption: '<strong>OpenSSH + MFA:</strong> solución estándar para administración remota y túneles puntuales a nivel de aplicación.'
+    },
+    {
+      left: { tag: 'Sede remota / Móvil', title: 'Router o Cliente VPN', sub: 'strongSwan (IPsec) o cliente OpenVPN.', ip: 'IKEv2 / TLS 1.3' },
+      mid: { tag: 'Túnel empresarial', title: 'IPsec (ESP) / OpenVPN', sub: 'Estándar multi-fabricante (IPsec) o compatible TCP 443 (OpenVPN).', ip: 'UDP 500/4500 · TCP/UDP 1194' },
+      right: { tag: 'Concentrador VPN', title: 'OPNsense / Linux GW', sub: 'Valida certificados X.509 de cliente o EAP-TLS.', ip: 'Site-to-Site / Road-Warrior' },
+      pill: 'Interoperabilidad y redes restrictivas',
+      code: '# Comparativa rápida de protocolos VPN\nWireGuard : UDP 51820 | Kernel | Máximo rendimiento y simplicidad\nIPsec     : UDP 500/4500 | IKEv2+ESP | Estándar entre routers/cloud\nOpenVPN   : UDP 1194 / TCP 443 | TLS | Atraviesa firewalls estrictos',
+      points: [
+        '<strong>IPsec (IKEv2)</strong> sigue siendo el estándar universal para enlaces <em>site-to-site</em> con routers y nubes públicas.',
+        '<strong>OpenVPN</strong> sobre TCP 443 permite conectar desde redes externas donde UDP está bloqueado.'
+      ],
+      caption: '<strong>Elección de protocolo VPN:</strong> selecciona WireGuard, IPsec o OpenVPN según interoperabilidad, NAT y requisitos de auditoría.'
+    },
+    {
+      left: { tag: 'Usuario remoto', title: 'Solicitud de acceso', sub: 'Credenciales corporativas + certificado o MFA.', ip: 'usuario@empresa.es' },
+      mid: { tag: 'Protocolo AAA', title: 'Pasarela ↔ FreeRADIUS / LDAP', sub: 'Authentication, Authorization & Accounting centralizados.', ip: 'UDP 1812/1813 · LDAPS 636' },
+      right: { tag: 'Directorio central', title: 'FreeRADIUS + OpenLDAP', sub: 'Fuente única de identidades, grupos y revocación inmediata.', ip: 'radtest OK / Access-Accept' },
+      pill: 'Gestión centralizada AAA',
+      code: '# Probar validación remota contra servidor FreeRADIUS\nradtest alumno1 ClaveSegura2026 10.20.0.40 0 SecretoCompartido\n\n# Salida esperada:\n# Received Access-Accept Id 42 from 10.20.0.40:1812',
+      points: [
+        'Evita duplicar cuentas locales en cada pasarela, cortafuegos, punto Wi-Fi 802.1X o servidor.',
+        'Dar de baja a un usuario en <strong>LDAP/RADIUS</strong> revoca su acceso remoto de forma inmediata y centralizada.'
+      ],
+      caption: '<strong>Servidor remoto de autenticación:</strong> desacopla las identidades de la pasarela y ofrece trazabilidad centralizada (AAA).'
+    }
+  ];
+  let idx = 0, timer = null;
+  const btns = Array.from(document.querySelectorAll('.step-btn'));
+  const playBtn = document.getElementById('playBtn');
+  function render(i) {
+    idx = i;
+    btns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
+    const s = STEPS[i];
+    document.getElementById('stage').innerHTML = `
+      <div class="tunnel-bar">
+        <div class="ep active"><span class="ep-tag">${s.left.tag}</span><span class="ep-title">${s.left.title}</span><span class="ep-sub">${s.left.sub}</span><span class="ep-ip">${s.left.ip}</span></div>
+        <div class="pipe"><span class="ep-tag">${s.mid.tag}</span><span class="ep-title">${s.mid.title}</span><span class="ep-sub">${s.mid.sub}</span><span class="ep-ip">${s.mid.ip}</span></div>
+        <div class="ep active"><span class="ep-tag">${s.right.tag}</span><span class="ep-title">${s.right.title}</span><span class="ep-sub">${s.right.sub}</span><span class="ep-ip">${s.right.ip}</span></div>
+      </div>
+      <div class="detail">
+        <div class="code-box">${s.code.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</div>
+        <div class="notes"><span class="pill">${s.pill}</span><ul>${s.points.map(p => `<li>${p}</li>`).join('')}</ul></div>
+      </div>`;
+    document.getElementById('caption').innerHTML = s.caption;
+    notifyHeight();
+  }
+  function stopPlay() {
+    if (timer) { clearInterval(timer); timer = null; }
+    playBtn.setAttribute('aria-pressed', 'false');
+    playBtn.textContent = '▶ Play';
+  }
+  playBtn.addEventListener('click', () => {
+    if (timer) { stopPlay(); return; }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { render((idx + 1) % STEPS.length); return; }
+    playBtn.setAttribute('aria-pressed', 'true');
+    playBtn.textContent = '⏸ Pausa';
+    render(0);
+    timer = setInterval(() => { if (idx >= STEPS.length - 1) { stopPlay(); return; } render(idx + 1); }, 2000);
+  });
+  btns.forEach(b => b.addEventListener('click', () => { stopPlay(); render(Number(b.dataset.step)); }));
+  function notifyHeight() {
+    window.parent.postMessage({ type: 'anatomy-resize', id: 'ud03-vpn-wireguard', height: Math.ceil(document.querySelector('.wrap').getBoundingClientRect().height) + 4 }, '*');
+  }
+  window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'anatomy-theme') { document.body.dataset.theme = e.data.theme === 'dark' ? 'dark' : 'light'; notifyHeight(); }
+  });
+  new ResizeObserver(notifyHeight).observe(document.querySelector('.wrap'));
+  render(0);
+})();
+</script>
+</body>
+</html>

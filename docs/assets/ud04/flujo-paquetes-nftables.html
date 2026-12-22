@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Flujo de paquetes y hooks en Netfilter / nftables</title>
+<style>
+  :root {
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --surface: #f8fafc; --card: #ffffff; --border: #e2e8f0;
+    --fg: #0f172a; --muted: #475569; --code-bg: #0f172a; --code-fg: #e2e8f0;
+    --accent: #2563eb; --accent-soft: rgba(37, 99, 235, 0.12);
+    --ok: #059669; --ok-soft: rgba(5, 150, 105, 0.12); --ok-fg: #ffffff;
+    --warn: #d97706; --warn-soft: rgba(217, 119, 6, 0.14);
+  }
+  body[data-theme="dark"] {
+    --surface: #1b1e25; --card: #21252e; --border: #2e3440;
+    --fg: #f1f5f9; --muted: #94a3b8; --code-bg: #101318; --code-fg: #e2e8f0;
+    --accent: #60a5fa; --accent-soft: rgba(96, 165, 250, 0.18);
+    --ok: #34d399; --ok-soft: rgba(52, 211, 153, 0.16); --ok-fg: #052e16;
+    --warn: #fbbf24; --warn-soft: rgba(251, 191, 36, 0.18);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; }
+  .wrap { width: 100%; padding: 2px; }
+  .shell { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 18px; background: var(--card); border-bottom: 1px solid var(--border); }
+  .title-group { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .fig-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+  .fig-title { font-size: 14px; font-weight: 650; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 180ms var(--ease); }
+  .btn:hover { border-color: var(--accent); color: var(--fg); }
+  .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+  body[data-theme="dark"] .btn[aria-pressed="true"] { color: #0b1220; }
+  .btn.play { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+  .btn.play:hover, .btn.play[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); }
+  .stage { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+  .hooks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  @media (max-width: 720px) { .hooks { grid-template-columns: 1fr 1fr; } }
+  .hk { background: var(--card); border: 1.5px solid var(--border); border-radius: 10px; padding: 10px 11px; display: flex; flex-direction: column; gap: 4px; opacity: 0.45; transition: all 220ms var(--ease); }
+  .hk.active { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .hk.done { opacity: 0.92; border-color: var(--ok); }
+  .hk-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 800; color: var(--fg); }
+  .hk.active .hk-name { color: var(--accent); }
+  .hk.done .hk-name { color: var(--ok); }
+  .hk-sub { font-size: 11.4px; color: var(--muted); line-height: 1.35; }
+  .detail { display: grid; grid-template-columns: 1.2fr 1fr; gap: 12px; }
+  @media (max-width: 720px) { .detail { grid-template-columns: 1fr; } }
+  .code-box { background: var(--code-bg); color: var(--code-fg); border-radius: 10px; padding: 12px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.6px; line-height: 1.6; border: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .info { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .pill { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; width: fit-content; background: var(--accent-soft); color: var(--accent); }
+  .info ul { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 12.3px; line-height: 1.45; }
+  .info li { padding: 6px 9px; border-radius: 7px; background: var(--surface); border: 1px solid var(--border); }
+  .footer { display: block; padding: 12px 18px; background: var(--card); border-top: 1px solid var(--border); font-size: 12.8px; line-height: 1.5; }
+  .footer strong { color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="shell">
+    <div class="topbar">
+      <div class="title-group">
+        <span class="fig-tag">FIG. 4.1</span>
+        <span class="fig-title">Recorrido de paquetes en Netfilter / nftables según el destino</span>
+      </div>
+      <div class="controls" role="group" aria-label="Rutas en nftables">
+        <button class="btn play" id="playBtn" type="button" aria-pressed="false">▶ Play</button>
+        <button class="btn step-btn" data-step="0" type="button" aria-pressed="true">Tráfico local (INPUT)</button>
+        <button class="btn step-btn" data-step="1" type="button" aria-pressed="false">Tráfico enrutado (FORWARD)</button>
+        <button class="btn step-btn" data-step="2" type="button" aria-pressed="false">Tráfico saliente (OUTPUT)</button>
+        <button class="btn step-btn" data-step="3" type="button" aria-pressed="false">DNAT + SNAT</button>
+      </div>
+    </div>
+    <div class="stage" id="stage"></div>
+    <div class="footer" id="caption"></div>
+  </div>
+</div>
+<script>
+(() => {
+  const HOOKS = [
+    { name: 'prerouting', sub: 'Al entrar por NIC · DNAT y conntrack inicial' },
+    { name: 'input', sub: 'Destino = IP del propio cortafuegos/host' },
+    { name: 'forward', sub: 'Tránsito entre redes (WAN ↔ DMZ ↔ LAN)' },
+    { name: 'output', sub: 'Paquetes generados por procesos locales' },
+    { name: 'postrouting', sub: 'Al salir por NIC · SNAT / masquerade' }
+  ];
+  const STEPS = [
+    {
+      active: [0, 1], done: [],
+      pill: 'Ruta 1 · Paquete destinado al propio servidor',
+      code: 'chain input {\n  type filter hook input priority 0; policy drop;\n  iif "lo" accept\n  ct state established,related accept\n  tcp dport 22 ip saddr 10.20.0.0/24 accept\n}',
+      points: [
+        'Tras <code>prerouting</code>, la decisión de enrutamiento detecta que la IP destino es local y envía el paquete a <strong>input</strong>.',
+        'Los paquetes que atraviesan hacia otra red <strong>nunca</strong> pasan por <code>input</code>.'
+      ],
+      caption: '<strong>Hook INPUT:</strong> protege los servicios que corren en el propio cortafuegos o servidor (SSH, WireGuard, SNMP).'
+    },
+    {
+      active: [0, 2, 4], done: [],
+      pill: 'Ruta 2 · Tráfico entre zonas (perímetro con ip_forward=1)',
+      code: 'chain forward {\n  type filter hook forward priority 0; policy drop;\n  ct state established,related accept\n  iif "eth0" oif "eth1" ip daddr 172.16.10.20 tcp dport 443 accept\n  iif "eth2" oif "eth0" accept\n}',
+      points: [
+        'Al no ser para el propio equipo, el paquete cruza <strong>prerouting → forward → postrouting</strong>.',
+        'Aquí se aplican las políticas entre <strong>WAN, DMZ y LAN</strong> con <code>policy drop</code> por defecto.'
+      ],
+      caption: '<strong>Hook FORWARD:</strong> es el corazón del cortafuegos perimetral; sin <code>net.ipv4.ip_forward=1</code> no reenvía tráfico.'
+    },
+    {
+      active: [3, 4], done: [],
+      pill: 'Ruta 3 · Conexión iniciada por el propio servidor',
+      code: 'chain output {\n  type filter hook output priority 0; policy accept;\n  # En servidores críticos puede restringirse a DNS/NTP/repos:\n  # oif "eth0" udp dport { 53, 123 } accept\n}',
+      points: [
+        'Un proceso local (p. ej. <code>apt</code> o un script de backup) genera el paquete y entra por <strong>output → postrouting</strong>.',
+        'Restringir <code>output</code> en servidores sensibles dificulta exfiltraciones y conexiones inversas (<em>reverse shells</em>).'
+      ],
+      caption: '<strong>Hook OUTPUT:</strong> controla qué conexiones externas puede iniciar el propio sistema.'
+    },
+    {
+      active: [0, 2, 4], done: [],
+      pill: 'Ruta 4 · Traducción de direcciones en tabla nat',
+      code: 'table ip nat {\n  chain prerouting {\n    type nat hook prerouting priority dstnat;\n    iif "eth0" tcp dport 443 dnat to 172.16.10.20:443\n  }\n  chain postrouting {\n    type nat hook postrouting priority srcnat;\n    ip saddr 10.20.0.0/24 oif "eth0" masquerade\n  }\n}',
+      points: [
+        '<strong>DNAT</strong> se ejecuta en <code>prerouting</code> (antes de enrutar), por eso <code>forward</code> ya ve la IP privada destino <code>172.16.10.20</code>.',
+        '<strong>SNAT / masquerade</strong> actúa en <code>postrouting</code> justo antes de salir por la interfaz WAN.'
+      ],
+      caption: '<strong>NAT + Filtrado:</strong> comprender el orden <code>prerouting (DNAT) → forward (filter) → postrouting (SNAT)</code> evita el 90 % de los errores en DMZ.'
+    }
+  ];
+  let idx = 0, timer = null;
+  const btns = Array.from(document.querySelectorAll('.step-btn'));
+  const playBtn = document.getElementById('playBtn');
+  function render(i) {
+    idx = i;
+    btns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
+    const s = STEPS[i];
+    const html = HOOKS.map((h, k) => {
+      const cls = s.active.includes(k) ? 'hk active' : (s.done.includes(k) ? 'hk done' : 'hk');
+      return `<div class="${cls}"><span class="hk-name">${h.name}</span><span class="hk-sub">${h.sub}</span></div>`;
+    }).join('');
+    document.getElementById('stage').innerHTML = `
+      <div class="hooks">${html}</div>
+      <div class="detail">
+        <div class="code-box">${s.code.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</div>
+        <div class="info"><span class="pill">${s.pill}</span><ul>${s.points.map(p => `<li>${p}</li>`).join('')}</ul></div>
+      </div>`;
+    document.getElementById('caption').innerHTML = s.caption;
+    notifyHeight();
+  }
+  function stopPlay() {
+    if (timer) { clearInterval(timer); timer = null; }
+    playBtn.setAttribute('aria-pressed', 'false');
+    playBtn.textContent = '▶ Play';
+  }
+  playBtn.addEventListener('click', () => {
+    if (timer) { stopPlay(); return; }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { render((idx + 1) % STEPS.length); return; }
+    playBtn.setAttribute('aria-pressed', 'true');
+    playBtn.textContent = '⏸ Pausa';
+    render(0);
+    timer = setInterval(() => { if (idx >= STEPS.length - 1) { stopPlay(); return; } render(idx + 1); }, 2000);
+  });
+  btns.forEach(b => b.addEventListener('click', () => { stopPlay(); render(Number(b.dataset.step)); }));
+  function notifyHeight() {
+    window.parent.postMessage({ type: 'anatomy-resize', id: 'ud04-nftables-hooks', height: Math.ceil(document.querySelector('.wrap').getBoundingClientRect().height) + 4 }, '*');
+  }
+  window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'anatomy-theme') { document.body.dataset.theme = e.data.theme === 'dark' ? 'dark' : 'light'; notifyHeight(); }
+  });
+  new ResizeObserver(notifyHeight).observe(document.querySelector('.wrap'));
+  render(0);
+})();
+</script>
+</body>
+</html>

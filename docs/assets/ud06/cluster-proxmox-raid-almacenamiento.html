@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Clúster Proxmox VE, quórum Corosync y almacenamiento redundante</title>
+<style>
+  :root {
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --surface: #f8fafc; --card: #ffffff; --border: #e2e8f0;
+    --fg: #0f172a; --muted: #475569; --code-bg: #0f172a; --code-fg: #e2e8f0;
+    --accent: #2563eb; --accent-soft: rgba(37, 99, 235, 0.12);
+    --ok: #059669; --ok-soft: rgba(5, 150, 105, 0.12); --ok-fg: #ffffff;
+    --warn: #d97706; --warn-soft: rgba(217, 119, 6, 0.14);
+    --danger: #dc2626; --danger-soft: rgba(220, 38, 38, 0.12);
+  }
+  body[data-theme="dark"] {
+    --surface: #1b1e25; --card: #21252e; --border: #2e3440;
+    --fg: #f1f5f9; --muted: #94a3b8; --code-bg: #101318; --code-fg: #e2e8f0;
+    --accent: #60a5fa; --accent-soft: rgba(96, 165, 250, 0.18);
+    --ok: #34d399; --ok-soft: rgba(52, 211, 153, 0.16); --ok-fg: #052e16;
+    --warn: #fbbf24; --warn-soft: rgba(251, 191, 36, 0.18);
+    --danger: #f87171; --danger-soft: rgba(248, 113, 113, 0.18);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; }
+  .wrap { width: 100%; padding: 2px; }
+  .shell { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 18px; background: var(--card); border-bottom: 1px solid var(--border); }
+  .title-group { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .fig-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+  .fig-title { font-size: 14px; font-weight: 650; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 180ms var(--ease); }
+  .btn:hover { border-color: var(--accent); color: var(--fg); }
+  .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+  body[data-theme="dark"] .btn[aria-pressed="true"] { color: #0b1220; }
+  .btn.play { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+  .btn.play:hover, .btn.play[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); }
+  .stage { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+  .nodes3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  @media (max-width: 700px) { .nodes3 { grid-template-columns: 1fr; } }
+  .pve { background: var(--card); border: 1.5px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; transition: all 200ms var(--ease); }
+  .pve.ok { border-color: var(--ok); }
+  .pve.active { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .pve.down { border-color: var(--danger); background: var(--danger-soft); opacity: 0.82; }
+  .p-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 13px; }
+  .p-vote { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; padding: 2px 6px; border-radius: 5px; background: var(--surface); border: 1px solid var(--border); }
+  .vm { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.2px; padding: 5px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); }
+  .vm.moved { border-color: var(--accent); background: var(--accent-soft); font-weight: 700; }
+  .storage { background: var(--card); border: 1.5px solid var(--border); border-radius: 10px; padding: 11px 14px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.4px; }
+  .storage strong { color: var(--accent); }
+  .quorum { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; font-weight: 800; padding: 4px 10px; border-radius: 999px; background: var(--ok-soft); color: var(--ok); border: 1px solid var(--ok); }
+  .footer { display: block; padding: 12px 18px; background: var(--card); border-top: 1px solid var(--border); font-size: 12.8px; line-height: 1.5; }
+  .footer strong { color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="shell">
+    <div class="topbar">
+      <div class="title-group">
+        <span class="fig-tag">FIG. 6.2</span>
+        <span class="fig-title">Clúster Proxmox VE (3 nodos): quórum Corosync, almacenamiento Ceph/ZFS y HA</span>
+      </div>
+      <div class="controls" role="group" aria-label="Escenarios de clúster virtualizado">
+        <button class="btn play" id="playBtn" type="button" aria-pressed="false">▶ Play</button>
+        <button class="btn step-btn" data-step="0" type="button" aria-pressed="true">1. Clúster 3/3</button>
+        <button class="btn step-btn" data-step="1" type="button" aria-pressed="false">2. Migración en vivo</button>
+        <button class="btn step-btn" data-step="2" type="button" aria-pressed="false">3. Fallo de nodo + HA</button>
+        <button class="btn step-btn" data-step="3" type="button" aria-pressed="false">4. Almacenamiento RAID/ZFS</button>
+      </div>
+    </div>
+    <div class="stage" id="stage"></div>
+    <div class="footer" id="caption"></div>
+  </div>
+</div>
+<script>
+(() => {
+  const STEPS = [
+    {
+      nodes: [
+        { name: 'pve-01', vote: '1 voto · OK', cls: 'ok', vms: ['VM 101 · ERP-Prod', 'VM 102 · Proxy-DMZ'] },
+        { name: 'pve-02', vote: '1 voto · OK', cls: 'ok', vms: ['VM 103 · BD-MariaDB'] },
+        { name: 'pve-03', vote: '1 voto · OK', cls: 'ok', vms: ['VM 104 · Wazuh-SIEM'] }
+      ],
+      stor: '<strong>Almacenamiento compartido (Ceph / NFS / ZFS replicado):</strong> todos los nodos ven los discos virtuales replicados.',
+      quorum: 'Quórum: 3/3 (OK)',
+      caption: '<strong>Quórum impar:</strong> con 3 nodos (o 2 + QDevice), si falla un nodo los 2 restantes mantienen mayoría (2 &gt; 3/2) y evitan el <em>split-brain</em>.'
+    },
+    {
+      nodes: [
+        { name: 'pve-01', vote: 'Mantenimiento', cls: 'active', vms: ['VM 102 · Proxy-DMZ'] },
+        { name: 'pve-02', vote: '1 voto · OK', cls: 'active', vms: ['VM 103 · BD-MariaDB', 'VM 101 · ERP-Prod (migrada)'] },
+        { name: 'pve-03', vote: '1 voto · OK', cls: 'ok', vms: ['VM 104 · Wazuh-SIEM'] }
+      ],
+      stor: '<strong>Live Migration (KVM):</strong> copia páginas de RAM por red privada sin apagar la VM (corte imperceptible en milisegundos).',
+      quorum: 'Quórum: 3/3 (OK)',
+      caption: '<strong>Mantenimiento sin parada:</strong> la virtualización permite vaciar un host físico para actualizar kernel/hardware sin interrumpir los servicios.'
+    },
+    {
+      nodes: [
+        { name: 'pve-01', vote: 'OFFLINE (Fenced)', cls: 'down', vms: ['Sin respuesta · Watchdog'] },
+        { name: 'pve-02', vote: '1 voto · OK', cls: 'active', vms: ['VM 103 · BD-MariaDB', 'VM 101 · ERP-Prod (HA)'] },
+        { name: 'pve-03', vote: '1 voto · OK', cls: 'active', vms: ['VM 104 · Wazuh-SIEM', 'VM 102 · Proxy-DMZ (HA)'] }
+      ],
+      stor: '<strong>Proxmox HA Manager + Watchdog:</strong> aísla el nodo caído (<em>fencing</em>) y arranca sus VMs críticas en nodos sanos automáticamente.',
+      quorum: 'Quórum: 2/3 (OK)',
+      caption: '<strong>Tolerancia a fallo de host:</strong> el almacenamiento compartido y el quórum permiten recuperar las VMs en segundos.'
+    },
+    {
+      nodes: [
+        { name: 'RAID 1 / 10 (mdadm)', vote: 'Espejo local', cls: 'ok', vms: ['Tolerancia: 1 disco por espejo', 'Alto IOPS · BD y SO'] },
+        { name: 'ZFS (Mirror / RAIDZ)', vote: 'Checksum + CoW', cls: 'active', vms: ['Snapshots instantáneos', 'Detecta corrupción (scrub)'] },
+        { name: 'Ceph / DRBD', vote: 'Distribuido', cls: 'ok', vms: ['Réplicas entre nodos', 'Sin cabina SPOF única'] }
+      ],
+      stor: '<strong>Regla clave:</strong> el almacenamiento redundante elimina el fallo de disco/nodo; combínalo siempre con copias externas 3-2-1-1-0.',
+      quorum: 'Almacenamiento redundante',
+      caption: '<strong>Capas de almacenamiento:</strong> elegir entre RAID clásico, ZFS o Ceph depende de presupuesto, número de nodos y RTO/RPO exigido.'
+    }
+  ];
+  let idx = 0, timer = null;
+  const btns = Array.from(document.querySelectorAll('.step-btn'));
+  const playBtn = document.getElementById('playBtn');
+  function render(i) {
+    idx = i;
+    btns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
+    const s = STEPS[i];
+    const nHtml = s.nodes.map(n => `<div class="pve ${n.cls}"><div class="p-head"><span>${n.name}</span><span class="p-vote">${n.vote}</span></div>${n.vms.map(v => `<div class="vm ${v.includes('migrada') || v.includes('(HA)') ? 'moved' : ''}">${v}</div>`).join('')}</div>`).join('');
+    document.getElementById('stage').innerHTML = `
+      <div class="nodes3">${nHtml}</div>
+      <div class="storage"><span>${s.stor}</span><span class="quorum">${s.quorum}</span></div>`;
+    document.getElementById('caption').innerHTML = s.caption;
+    notifyHeight();
+  }
+  function stopPlay() {
+    if (timer) { clearInterval(timer); timer = null; }
+    playBtn.setAttribute('aria-pressed', 'false');
+    playBtn.textContent = '▶ Play';
+  }
+  playBtn.addEventListener('click', () => {
+    if (timer) { stopPlay(); return; }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { render((idx + 1) % STEPS.length); return; }
+    playBtn.setAttribute('aria-pressed', 'true');
+    playBtn.textContent = '⏸ Pausa';
+    render(0);
+    timer = setInterval(() => { if (idx >= STEPS.length - 1) { stopPlay(); return; } render(idx + 1); }, 2000);
+  });
+  btns.forEach(b => b.addEventListener('click', () => { stopPlay(); render(Number(b.dataset.step)); }));
+  function notifyHeight() {
+    window.parent.postMessage({ type: 'anatomy-resize', id: 'ud06-cluster-proxmox', height: Math.ceil(document.querySelector('.wrap').getBoundingClientRect().height) + 4 }, '*');
+  }
+  window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'anatomy-theme') { document.body.dataset.theme = e.data.theme === 'dark' ? 'dark' : 'light'; notifyHeight(); }
+  });
+  new ResizeObserver(notifyHeight).observe(document.querySelector('.wrap'));
+  render(0);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Defensa activa: Hardening, Suricata, Wazuh y Fail2ban</title>
+<style>
+  :root {
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --surface: #f8fafc; --card: #ffffff; --border: #e2e8f0;
+    --fg: #0f172a; --muted: #475569; --code-bg: #0f172a; --code-fg: #e2e8f0;
+    --accent: #2563eb; --accent-soft: rgba(37, 99, 235, 0.12);
+    --ok: #059669; --ok-soft: rgba(5, 150, 105, 0.12); --ok-fg: #ffffff;
+    --danger: #dc2626; --danger-soft: rgba(220, 38, 38, 0.12);
+    --warn: #d97706; --warn-soft: rgba(217, 119, 6, 0.14);
+  }
+  body[data-theme="dark"] {
+    --surface: #1b1e25; --card: #21252e; --border: #2e3440;
+    --fg: #f1f5f9; --muted: #94a3b8; --code-bg: #101318; --code-fg: #e2e8f0;
+    --accent: #60a5fa; --accent-soft: rgba(96, 165, 250, 0.18);
+    --ok: #34d399; --ok-soft: rgba(52, 211, 153, 0.16); --ok-fg: #052e16;
+    --danger: #f87171; --danger-soft: rgba(248, 113, 113, 0.18);
+    --warn: #fbbf24; --warn-soft: rgba(251, 191, 36, 0.18);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; }
+  .wrap { width: 100%; padding: 2px; }
+  .shell { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 18px; background: var(--card); border-bottom: 1px solid var(--border); }
+  .title-group { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .fig-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+  .fig-title { font-size: 14px; font-weight: 650; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 180ms var(--ease); }
+  .btn:hover { border-color: var(--accent); color: var(--fg); }
+  .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+  body[data-theme="dark"] .btn[aria-pressed="true"] { color: #0b1220; }
+  .btn.play { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+  .btn.play:hover, .btn.play[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); }
+  .stage { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+  .layers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (max-width: 720px) { .layers { grid-template-columns: 1fr 1fr; } }
+  .layer { background: var(--card); border: 1.5px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 5px; opacity: 0.55; transition: all 220ms var(--ease); }
+  .layer.active { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .layer.done { opacity: 0.92; border-color: var(--ok); }
+  .layer.alert { opacity: 1; border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+  .l-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--muted); }
+  .layer.active .l-tag { color: var(--accent); }
+  .layer.done .l-tag { color: var(--ok); }
+  .layer.alert .l-tag { color: var(--danger); }
+  .l-title { font-size: 13px; font-weight: 700; }
+  .l-desc { font-size: 11.8px; color: var(--muted); line-height: 1.4; }
+  .l-tool { margin-top: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.8px; padding: 3px 7px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); width: fit-content; }
+  .detail { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; }
+  @media (max-width: 720px) { .detail { grid-template-columns: 1fr; } }
+  .code-box { background: var(--code-bg); color: var(--code-fg); border-radius: 10px; padding: 12px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.6px; line-height: 1.6; border: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .info { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .pill { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; width: fit-content; background: var(--accent-soft); color: var(--accent); }
+  .pill.danger { background: var(--danger-soft); color: var(--danger); }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); }
+  .info ul { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 12.3px; line-height: 1.45; }
+  .info li { padding: 6px 9px; border-radius: 7px; background: var(--surface); border: 1px solid var(--border); }
+  .footer { display: block; padding: 12px 18px; background: var(--card); border-top: 1px solid var(--border); font-size: 12.8px; line-height: 1.5; }
+  .footer strong { color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="shell">
+    <div class="topbar">
+      <div class="title-group">
+        <span class="fig-tag">FIG. 2.2</span>
+        <span class="fig-title">Ciclo de seguridad activa: detección NIDS/HIDS y respuesta automática</span>
+      </div>
+      <div class="controls" role="group" aria-label="Capas de seguridad activa">
+        <button class="btn play" id="playBtn" type="button" aria-pressed="false">▶ Play</button>
+        <button class="btn step-btn" data-step="0" type="button" aria-pressed="true">1. Ataque / Sondeo</button>
+        <button class="btn step-btn" data-step="1" type="button" aria-pressed="false">2. Suricata (NIDS)</button>
+        <button class="btn step-btn" data-step="2" type="button" aria-pressed="false">3. Wazuh (HIDS/FIM)</button>
+        <button class="btn step-btn" data-step="3" type="button" aria-pressed="false">4. Fail2ban (Contención)</button>
+      </div>
+    </div>
+    <div class="stage" id="stage"></div>
+    <div class="footer" id="caption"></div>
+  </div>
+</div>
+<script>
+(() => {
+  const NODES = [
+    { tag: 'Amenaza', title: 'Sondeo + Fuerza bruta', desc: 'Escaneo de puertos y ráfaga de intentos SSH desde IP externa.', tool: '198.51.100.77' },
+    { tag: 'NIDS / IPS', title: 'Suricata (Red)', desc: 'Inspecciona paquetes en red contra firmas ET Open / anomalías.', tool: 'eve.json · alert' },
+    { tag: 'HIDS / SIEM', title: 'Wazuh (Host)', desc: 'Correlaciona logs de sistema, FIM e integridad de paquetes.', tool: 'FIM + Reglas' },
+    { tag: 'Respuesta activa', title: 'Fail2ban + nftables', desc: 'Inserta la IP atacante en un set de bloqueo dinámico temporal.', tool: 'banaction = nftables' }
+  ];
+  const STEPS = [
+    {
+      alert: [0], active: [], done: [],
+      pill: 'Fase 1 · Reconocimiento y ataque automatizado', pillCls: 'danger',
+      code: '# Tráfico detectado hacia el servidor de laboratorio\n198.51.100.77 -> 172.16.10.20:22  SYN (escaneo rápido)\nFailed password for invalid user admin from 198.51.100.77\nFailed password for root from 198.51.100.77 (x5 en 18 s)',
+      points: [
+        'La fase inicial suele combinar inventario de puertos abiertos con intentos automatizados sobre SSH, HTTP o paneles.',
+        'Un inventario previo (<code>ss -tulnp</code>) garantiza que solo los puertos estrictamente necesarios estén expuestos.'
+      ],
+      caption: '<strong>1. Amenaza activa:</strong> el atacante sondea servicios expuestos e intenta comprometer credenciales o explotar fallos conocidos.'
+    },
+    {
+      alert: [], active: [1], done: [0],
+      pill: 'Fase 2 · Inspección de tráfico de red con Suricata', pillCls: '',
+      code: '# Regla Suricata (detección de escaneo o firma SSH)\nalert tcp $EXTERNAL_NET any -> $HOME_NET 22 (\n  msg:"ASIR Posible fuerza bruta SSH";\n  flow:to_server; flags:S;\n  threshold:type both, track by_src, count 5, seconds 60;\n  sid:1000010; rev:1; )',
+      points: [
+        'En modo <strong>IDS</strong> genera alertas en <code>/var/log/suricata/eve.json</code> sin detener el flujo; en modo <strong>IPS</strong> (<em>inline</em>) descarta el paquete.',
+        'Permite detectar ataques de red antes de que alcancen la lógica del servicio.'
+      ],
+      caption: '<strong>2. NIDS/IPS (Suricata):</strong> analiza tráfico de red a alta velocidad comparando firmas y patrones de protocolo.'
+    },
+    {
+      alert: [], active: [2], done: [0, 1],
+      pill: 'Fase 3 · Monitorización en host con Wazuh (HIDS + FIM)', pillCls: '',
+      code: '# El agente Wazuh monitoriza logs y ficheros críticos (/etc/ssh, /etc/passwd)\nRule 5763 (Level 10): sshd: brute force trying to get access.\nSrc IP: 198.51.100.77 · Agent: srv-dmz-01\nFIM Check: /etc/ssh/sshd_config -> SHA-256 sin alteraciones',
+      points: [
+        'Un <strong>HIDS</strong> observa el interior del servidor: logs de autenticación, procesos, rootkits y cambios en ficheros (<strong>FIM</strong>).',
+        'A diferencia de un NIDS, ve el evento aunque el tráfico viaje cifrado con TLS o SSH.'
+      ],
+      caption: '<strong>3. HIDS/SIEM (Wazuh):</strong> correlaciona eventos locales, detecta alteraciones no autorizadas y centraliza alertas.'
+    },
+    {
+      alert: [], active: [3], done: [0, 1, 2],
+      pill: 'Fase 4 · Contención automatizada con Fail2ban', pillCls: 'ok',
+      code: '# /etc/fail2ban/jail.local\n[sshd]\nenabled  = true\nbackend  = systemd\nbanaction = nftables-multiport\nmaxretry = 3\nbantime  = 1h\n\n# Resultado: IP bloqueada automáticamente en nftables\nfail2ban-client status sshd -> Banned IP list: 198.51.100.77',
+      points: [
+        '<strong>Fail2ban</strong> lee <code>journald</code> y bloquea la IP ofensora directamente en el núcleo mediante <strong>nftables</strong>.',
+        'Combinado con llaves <code>Ed25519</code> y <code>ClamAV</code>/parches automáticos conforma una defensa activa robusta.'
+      ],
+      caption: '<strong>4. Contención:</strong> la respuesta automatizada frena la amenaza en segundos y deja trazabilidad completa para auditoría.'
+    }
+  ];
+  let idx = 0, timer = null;
+  const btns = Array.from(document.querySelectorAll('.step-btn'));
+  const playBtn = document.getElementById('playBtn');
+  function render(i) {
+    idx = i;
+    btns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
+    const s = STEPS[i];
+    const html = NODES.map((n, k) => {
+      const cls = s.alert.includes(k) ? 'layer alert' : (s.active.includes(k) ? 'layer active' : (s.done.includes(k) ? 'layer done' : 'layer'));
+      return `<div class="${cls}"><span class="l-tag">${n.tag}</span><span class="l-title">${n.title}</span><span class="l-desc">${n.desc}</span><span class="l-tool">${n.tool}</span></div>`;
+    }).join('');
+    document.getElementById('stage').innerHTML = `
+      <div class="layers">${html}</div>
+      <div class="detail">
+        <div class="code-box">${s.code.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</div>
+        <div class="info"><span class="pill ${s.pillCls}">${s.pill}</span><ul>${s.points.map(p => `<li>${p}</li>`).join('')}</ul></div>
+      </div>`;
+    document.getElementById('caption').innerHTML = s.caption;
+    notifyHeight();
+  }
+  function stopPlay() {
+    if (timer) { clearInterval(timer); timer = null; }
+    playBtn.setAttribute('aria-pressed', 'false');
+    playBtn.textContent = '▶ Play';
+  }
+  playBtn.addEventListener('click', () => {
+    if (timer) { stopPlay(); return; }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { render((idx + 1) % STEPS.length); return; }
+    playBtn.setAttribute('aria-pressed', 'true');
+    playBtn.textContent = '⏸ Pausa';
+    render(0);
+    timer = setInterval(() => { if (idx >= STEPS.length - 1) { stopPlay(); return; } render(idx + 1); }, 2000);
+  });
+  btns.forEach(b => b.addEventListener('click', () => { stopPlay(); render(Number(b.dataset.step)); }));
+  function notifyHeight() {
+    window.parent.postMessage({ type: 'anatomy-resize', id: 'ud02-ids-siem', height: Math.ceil(document.querySelector('.wrap').getBoundingClientRect().height) + 4 }, '*');
+  }
+  window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'anatomy-theme') { document.body.dataset.theme = e.data.theme === 'dark' ? 'dark' : 'light'; notifyHeight(); }
+  });
+  new ResizeObserver(notifyHeight).observe(document.querySelector('.wrap'));
+  render(0);
+})();
+</script>
+</body>
+</html>

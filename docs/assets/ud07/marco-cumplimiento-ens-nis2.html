@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Mapa normativo 2026: ENS (RD 311/2022), ISO 27001, LSSI-CE y NIS2</title>
+<style>
+  :root {
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --surface: #f8fafc; --card: #ffffff; --border: #e2e8f0;
+    --fg: #0f172a; --muted: #475569;
+    --accent: #2563eb; --accent-soft: rgba(37, 99, 235, 0.12);
+    --ok: #059669; --ok-soft: rgba(5, 150, 105, 0.12); --ok-fg: #ffffff;
+    --purple: #7c3aed; --purple-soft: rgba(124, 58, 237, 0.12);
+    --warn: #d97706; --warn-soft: rgba(217, 119, 6, 0.14);
+  }
+  body[data-theme="dark"] {
+    --surface: #1b1e25; --card: #21252e; --border: #2e3440;
+    --fg: #f1f5f9; --muted: #94a3b8;
+    --accent: #60a5fa; --accent-soft: rgba(96, 165, 250, 0.18);
+    --ok: #34d399; --ok-soft: rgba(52, 211, 153, 0.16); --ok-fg: #052e16;
+    --purple: #a78bfa; --purple-soft: rgba(167, 139, 250, 0.18);
+    --warn: #fbbf24; --warn-soft: rgba(251, 191, 36, 0.18);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; }
+  .wrap { width: 100%; padding: 2px; }
+  .shell { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 18px; background: var(--card); border-bottom: 1px solid var(--border); }
+  .title-group { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .fig-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+  .fig-title { font-size: 14px; font-weight: 650; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 180ms var(--ease); }
+  .btn:hover { border-color: var(--accent); color: var(--fg); }
+  .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+  body[data-theme="dark"] .btn[aria-pressed="true"] { color: #0b1220; }
+  .btn.play { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+  .btn.play:hover, .btn.play[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); }
+  .stage { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (max-width: 720px) { .grid4 { grid-template-columns: 1fr 1fr; } }
+  .norm { background: var(--card); border: 1.5px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 5px; opacity: 0.55; transition: all 200ms var(--ease); }
+  .norm.active { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .n-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 800; color: var(--accent); }
+  .n-title { font-size: 13px; font-weight: 700; }
+  .n-scope { font-size: 11.6px; color: var(--muted); line-height: 1.4; }
+  .detail-box { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 680px) { .detail-box { grid-template-columns: 1fr; } }
+  .d-col { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 5px; font-size: 12.2px; line-height: 1.45; }
+  .d-head { font-size: 11px; font-weight: 800; text-transform: uppercase; color: var(--accent); }
+  .footer { display: block; padding: 12px 18px; background: var(--card); border-top: 1px solid var(--border); font-size: 12.8px; line-height: 1.5; }
+  .footer strong { color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="shell">
+    <div class="topbar">
+      <div class="title-group">
+        <span class="fig-tag">FIG. 7.2</span>
+        <span class="fig-title">Marco normativo y de gestión de ciberseguridad vigente en España y la UE (2026)</span>
+      </div>
+      <div class="controls" role="group" aria-label="Normas de ciberseguridad">
+        <button class="btn play" id="playBtn" type="button" aria-pressed="false">▶ Play</button>
+        <button class="btn step-btn" data-step="0" type="button" aria-pressed="true">ENS (RD 311/2022)</button>
+        <button class="btn step-btn" data-step="1" type="button" aria-pressed="false">ISO/IEC 27001</button>
+        <button class="btn step-btn" data-step="2" type="button" aria-pressed="false">LSSI-CE</button>
+        <button class="btn step-btn" data-step="3" type="button" aria-pressed="false">Directiva NIS2</button>
+      </div>
+    </div>
+    <div class="stage" id="stage"></div>
+    <div class="footer" id="caption"></div>
+  </div>
+</div>
+<script>
+(() => {
+  const NORMS = [
+    { code: 'ENS · RD 311/2022', title: 'Esquema Nacional de Seguridad', scope: 'Sector público español y empresas proveedoras tecnológicas.' },
+    { code: 'ISO/IEC 27001:2022', title: 'Estándar internacional SGSI', scope: 'Certificación voluntaria de gestión de seguridad (ciclo PDCA).' },
+    { code: 'Ley 34/2002', title: 'LSSI-CE (Web y e-Commerce)', scope: 'Webs con actividad económica, cookies, aviso legal y antispam.' },
+    { code: 'UE 2022/2555', title: 'Directiva NIS2', scope: 'Entidades esenciales e importantes (energía, salud, TIC, cloud).' }
+  ];
+  const STEPS = [
+    {
+      active: 0,
+      col1Title: 'Estructura y categorías del ENS',
+      col1Text: 'Evalúa <strong>5 dimensiones</strong> (Confidencialidad, Integridad, Disponibilidad, Autenticidad y Trazabilidad) y clasifica el sistema en categoría <strong>Básica, Media o Alta</strong> según la mayor valoración. Despliega 73 medidas en 3 marcos: Organizativo, Operacional y de Protección.',
+      col2Title: 'Obligación para proveedores de ASIR',
+      col2Text: 'No solo aplica a ministerios, ayuntamientos o institutos: cualquier empresa privada que preste servicios de desarrollo, hosting o soporte a la Administración Pública debe certificarse en el nivel exigido y seguir las guías <strong>CCN-STIC</strong>.',
+      caption: '<strong>ENS (RD 311/2022):</strong> referencia obligatoria de ciberseguridad para la Administración española y su cadena de suministro.'
+    },
+    {
+      active: 1,
+      col1Title: 'Sistema de Gestión (SGSI · PDCA)',
+      col1Text: 'Establece un ciclo continuo <strong>Planificar – Hacer – Verificar – Actuar</strong> basado en análisis de riesgos, liderazgo de la dirección, auditorías internas y mejora continua.',
+      col2Title: 'Anexo A (93 controles en 4 bloques)',
+      col2Text: 'Agrupa controles organizativos, de personas, físicos y tecnológicos (cifrado, gestión de vulnerabilidades, copias, redes, continuidad) auditables por entidad acreditada cada año.',
+      caption: '<strong>ISO/IEC 27001:2022:</strong> el estándar más reconocido internacionalmente para demostrar madurez en seguridad ante clientes y socios.'
+    },
+    {
+      active: 2,
+      col1Title: 'Deberes web y comercio electrónico',
+      col1Text: '<strong>Aviso legal (Art. 10):</strong> razón social, NIF, domicilio y contacto. <strong>Contratación online:</strong> información previa clara, confirmación de pedido y condiciones generales accesibles.',
+      col2Title: 'Cookies y comunicaciones comerciales',
+      col2Text: 'Las cookies no técnicas (analíticas/publicitarias) requieren <strong>consentimiento informado previo</strong> con botón de rechazo igual de visible que el de aceptación. Prohibido el correo comercial no solicitado (<em>spam</em>).',
+      caption: '<strong>LSSI-CE:</strong> regula la prestación de servicios digitales en España junto con el RGPD en el uso de cookies y marketing electrónico.'
+    },
+    {
+      active: 3,
+      col1Title: 'Gestión de riesgos y dirección',
+      col1Text: 'Eleva las exigencias en sectores críticos y digitales (cloud, DNS, MSP, centros de datos): análisis de riesgos, seguridad en cadena de suministro, cifrado, MFA y <strong>responsabilidad directa de la alta dirección</strong>.',
+      col2Title: 'Notificación rápida a CSIRT (24 h / 72 h)',
+      col2Text: 'Impone alerta temprana de incidentes significativos en <strong>24 horas</strong>, notificación formal en <strong>72 horas</strong> e informe final en 1 mes ante el CSIRT nacional (INCIBE-CERT / CCN-CERT).',
+      caption: '<strong>Directiva NIS2:</strong> refuerza la resiliencia europea con plazos muy estrictos de notificación y sanciones severas.'
+    }
+  ];
+  let idx = 0, timer = null;
+  const btns = Array.from(document.querySelectorAll('.step-btn'));
+  const playBtn = document.getElementById('playBtn');
+  function render(i) {
+    idx = i;
+    btns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
+    const s = STEPS[i];
+    document.getElementById('stage').innerHTML = `
+      <div class="grid4">${NORMS.map((n, k) => `<div class="norm ${k === s.active ? 'active' : ''}"><span class="n-code">${n.code}</span><span class="n-title">${n.title}</span><span class="n-scope">${n.scope}</span></div>`).join('')}</div>
+      <div class="detail-box">
+        <div class="d-col"><span class="d-head">${s.col1Title}</span><span>${s.col1Text}</span></div>
+        <div class="d-col"><span class="d-head">${s.col2Title}</span><span>${s.col2Text}</span></div>
+      </div>`;
+    document.getElementById('caption').innerHTML = s.caption;
+    notifyHeight();
+  }
+  function stopPlay() {
+    if (timer) { clearInterval(timer); timer = null; }
+    playBtn.setAttribute('aria-pressed', 'false');
+    playBtn.textContent = '▶ Play';
+  }
+  playBtn.addEventListener('click', () => {
+    if (timer) { stopPlay(); return; }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { render((idx + 1) % STEPS.length); return; }
+    playBtn.setAttribute('aria-pressed', 'true');
+    playBtn.textContent = '⏸ Pausa';
+    render(0);
+    timer = setInterval(() => { if (idx >= STEPS.length - 1) { stopPlay(); return; } render(idx + 1); }, 2000);
+  });
+  btns.forEach(b => b.addEventListener('click', () => { stopPlay(); render(Number(b.dataset.step)); }));
+  function notifyHeight() {
+    window.parent.postMessage({ type: 'anatomy-resize', id: 'ud07-ens-nis2', height: Math.ceil(document.querySelector('.wrap').getBoundingClientRect().height) + 4 }, '*');
+  }
+  window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'anatomy-theme') { document.body.dataset.theme = e.data.theme === 'dark' ? 'dark' : 'light'; notifyHeight(); }
+  });
+  new ResizeObserver(notifyHeight).observe(document.querySelector('.wrap'));
+  render(0);
+})();
+</script>
+</body>
+</html>
